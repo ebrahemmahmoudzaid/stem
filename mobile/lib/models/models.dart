@@ -86,6 +86,9 @@ class SubmissionResult {
   final List<String> warnings;
   final DateTime createdAt;
   final List<AnswerDetail> answers;
+  final String imagePath;
+  final String? previewPath;
+  final String source; // manual | auto (Raspberry Pi triggered) | gallery
 
   SubmissionResult({
     required this.id,
@@ -105,6 +108,9 @@ class SubmissionResult {
     required this.warnings,
     required this.createdAt,
     required this.answers,
+    this.imagePath = '',
+    this.previewPath,
+    this.source = 'manual',
   });
 
   factory SubmissionResult.fromJson(Map<String, dynamic> j) => SubmissionResult(
@@ -125,7 +131,12 @@ class SubmissionResult {
         warnings: ((j['warnings'] ?? []) as List).map((e) => e.toString()).toList(),
         createdAt: DateTime.tryParse(j['created_at'].toString())?.toLocal() ?? DateTime.now(),
         answers: ((j['answers'] ?? []) as List).map((e) => AnswerDetail.fromJson(e as Map<String, dynamic>)).toList(),
+        imagePath: (j['image_path'] ?? '') as String,
+        previewPath: j['preview_path'] as String?,
+        source: (j['source'] ?? 'manual') as String,
       );
+
+  int get reviewedCount => answers.where((a) => a.manuallyReviewed).length;
 }
 
 class DashboardStats {
@@ -133,8 +144,10 @@ class DashboardStats {
   final int totalExams;
   final int totalSubmissions;
   final double averageScore;
+  final int pendingReview; // submissions with questions still needing review
 
-  DashboardStats(this.totalStudents, this.totalExams, this.totalSubmissions, this.averageScore);
+  DashboardStats(this.totalStudents, this.totalExams, this.totalSubmissions, this.averageScore,
+      {this.pendingReview = 0});
 
   factory DashboardStats.fromJson(Map<String, dynamic> j) => DashboardStats(
         j['total_students'] as int,

@@ -5,24 +5,32 @@
 
 | File | Purpose |
 |---|---|
-| `raspberry_controller.py` | Main loop on the Pi: HC-SR04 → paper events, LDR → light events, LED control, backend link |
-| `smartgrade_events.py` | Hardware-independent logic (debounce, hysteresis, LED decision) and the WebSocket/HTTP transport. It is shared with the simulator. |
-| `sensor_simulator.py` | Runs on Windows. Simulates paper placed/removed and low/normal light. |
+| `raspberry_controller.py` | Main loop on the Pi: HC-SR04 → paper events, LDR → light events, LED control, **WebSocket server for the phone app** (port 8765) |
+| `smartgrade_events.py` | Hardware-independent logic (debounce, hysteresis, LED decision), `EventServer` (the app connects to it), and the optional backend `Transport`. Shared with the simulator. |
+| `sensor_simulator.py` | Runs on Windows. Behaves exactly like the Pi (same server on port 8765). Simulates paper placed/removed, low/normal light and power-off. |
 | `config.py` | Pins, thresholds, server address (each value can be overridden by an environment variable) |
 
 GPIO imports (`RPi.GPIO`, `spidev`) happen only inside `GPIODrivers.__init__`, so importing these files on
 Windows is safe. Constructing the drivers off a Pi raises a clear `RuntimeError`.
 
+> **The Pi is optional.** The SmartGrade app grades sheets on its own. The Pi only adds paper detection
+> (auto-capture), a light-level warning and automatic LED lighting.
+
 ## Setup on the Pi
 
 ```bash
 sudo apt update && sudo apt install -y python3-pip python3-rpi.gpio python3-spidev
-pip3 install websocket-client
+pip3 install websockets            # server the phone connects to
 sudo raspi-config   # Interface Options -> SPI -> Enable (only for the MCP3008 light sensor)
-export SMARTGRADE_SERVER=192.168.1.23:8000    # your Windows PC LAN IP
-python3 raspberry_controller.py --dry-run     # print events only
-python3 raspberry_controller.py               # send to backend
+python3 raspberry_controller.py --dry-run     # sensors only, print events
+python3 raspberry_controller.py               # start the server for the app
 ```
+At start-up it prints `-> in the SmartGrade app enter: 192.168.x.y:8765`. In the app open
+**Raspberry Pi** settings, switch on *Use Raspberry Pi accessory*, enter that address, then tap
+*Save & connect*. The phone and the Pi must be on the same Wi-Fi.
+
+Optional: `--backend 192.168.1.10:8000` (or `SMARTGRADE_SERVER=...`) also forwards events to the FastAPI
+server. This needs `pip3 install websocket-client`.
 
 To start the controller at boot, use a systemd unit, for example:
 
@@ -31,7 +39,6 @@ To start the controller at boot, use a systemd unit, for example:
 Description=SmartGrade controller
 After=network-online.target
 [Service]
-Environment=SMARTGRADE_SERVER=192.168.1.23:8000
 WorkingDirectory=/home/pi/SmartGrade/hardware
 ExecStart=/usr/bin/python3 raspberry_controller.py
 Restart=always
@@ -42,9 +49,11 @@ WantedBy=multi-user.target
 ## Simulator (Windows)
 
 ```bat
-run_simulator.bat          :: interactive: p=paper, r=remove, d=dark, l=light, s=demo, q=quit
+run_simulator.bat          :: interactive: p=paper, r=remove, d=dark, l=light, s=demo, x=power off, q=quit
 run_simulator.bat demo
 ```
+In the app, enter `<PC-IP>:8765`. `x` simulates the Pi losing power, so you can watch the app switch to
+*Raspberry Pi Disconnected* and *Mobile-Only Mode* and keep scanning.
 
 Wiring and the event contract: `../docs/wiring_diagram.md` and `../docs/hardware_integration.md`.
 
@@ -54,4 +63,5 @@ Wiring and the event contract: `../docs/wiring_diagram.md` and `../docs/hardware
 2. `--dry-run`: wave a board in front of the HC-SR04. You should see PAPER_DETECTED/PAPER_REMOVED.
 3. Cover the LDR. You should see LIGHT_STATUS LOW_LIGHT and the LED turning on.
 4. Tune `PAPER_DISTANCE_CM` and `LOW_LIGHT_THRESHOLD` in `config.py` (or with environment variables).
-5. Run without `--dry-run` and check that the app's Settings screen shows *Raspberry Pi: 1 online*.
+5. Run without `--dry-run`, enter `<pi-ip>:8765` in the app, and check that the indicator shows *Raspberry Pi Connected*.
+6. Unplug the Pi while the app is open. The indicator should change to *Raspberry Pi Disconnected* and scanning should keep working.

@@ -1,5 +1,10 @@
 """Hardware-independent controller logic shared by the real Raspberry Pi
-controller and the Windows simulator. No GPIO imports here."""
+controller and the Windows simulator. No GPIO imports here.
+
+* ControllerLogic - debounce / hysteresis / LED decision
+* EventServer     - WebSocket server the SmartGrade phone app connects to
+* Transport       - OPTIONAL forwarding to the FastAPI backend (legacy/sync)
+"""
 from __future__ import annotations
 
 import json
@@ -12,6 +17,20 @@ from typing import Callable, List, Optional
 
 def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def local_ips() -> List[str]:
+    """LAN IPv4 addresses of this machine (to type into the app)."""
+    import socket
+    ips = set()
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("8.8.8.8", 80))  # no packet is sent
+        ips.add(s.getsockname()[0])
+        s.close()
+    except OSError:
+        pass
+    return sorted(ip for ip in ips if not ip.startswith("127.")) or ["<this-device-ip>"]
 
 
 def make_event(event: str, device_id: str, **extra) -> dict:
@@ -87,8 +106,98 @@ class ControllerLogic:
                                status="LOW_LIGHT" if self.low_light_state else "NORMAL_LIGHT",
                                led=self.led_on, led_mode=self.led_mode)]
         if cmd == "PING":
-            return [make_event("HEARTBEAT", self.device_id)]
+            return [self.heartbeat()]
         return []
+
+    def heartbeat(self) -> dict:
+        light = None if self.low_light_state is None else ("LOW_LIGHT" if self.low_light_state else "NORMAL_LIGHT")
+        return make_event("HEARTBEAT", self.device_id, paper_present=self.paper_present,
+                          led=self.led_on, led_mode=self.led_mode, light=light)
+
+    def snapshot(self) -> List[dict]:
+        """State sent to an app as soon as it connects."""
+        return [self.heartbeat()]
+
+
+class EventServer:
+    """WebSocket server on the Pi. The phone app connects as a client
+    (ws://<pi-ip>:8765/) and receives every event; it may send commands
+    {"command": "LED_ON" | "LED_OFF" | "LED_AUTO" | "PING"}. A PING is
+    answered with a HEARTBEAT so the app can detect a dead link.
+
+    Uses the `websockets` package (pure Python, works on the Pi Zero W and
+    on Windows). Runs in a background thread; never blocks sensor reading.
+    """
+
+    def __init__(self, host: str, port: int, on_command: Callable[[str], None],
+                 snapshot: Callable[[], List[dict]] = lambda: [], log=print):
+        self.host, self.port = host, port
+        self.on_command, self.snapshot, self.log = on_command, snapshot, log
+        self.clients = set()
+        self._lock = threading.Lock()
+        self._server = None
+        self._thread = None
+
+    def start(self) -> "EventServer":
+        from websockets.sync.server import serve  # imported lazily: optional dependency
+        self._server = serve(self._handle, self.host, self.port)
+        self.port = self._server.socket.getsockname()[1]  # resolves port 0 in tests
+        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
+        self._thread.start()
+        self.log(f"[server] listening on ws://{self.host}:{self.port}/  (enter <this-ip>:{self.port} in the app)")
+        return self
+
+    def _send(self, ws, event: dict) -> bool:
+        try:
+            ws.send(json.dumps(event))
+            return True
+        except Exception:  # noqa: BLE001
+            return False
+
+    def _handle(self, ws):
+        with self._lock:
+            self.clients.add(ws)
+        self.log(f"[server] app connected ({len(self.clients)} client(s))")
+        try:
+            for ev in self.snapshot():  # current state right away
+                self._send(ws, ev)
+            for raw in ws:
+                try:
+                    cmd = json.loads(raw).get("command")
+                except (ValueError, AttributeError):
+                    self._send(ws, {"event": "ERROR", "detail": "invalid JSON"})
+                    continue
+                if cmd in ("LED_ON", "LED_OFF", "LED_AUTO", "PING"):
+                    self.on_command(cmd)
+                else:
+                    self._send(ws, {"event": "ERROR", "detail": f"unknown command {cmd!r}"})
+        except Exception:  # noqa: BLE001 - client vanished
+            pass
+        finally:
+            with self._lock:
+                self.clients.discard(ws)
+            self.log(f"[server] app disconnected ({len(self.clients)} client(s))")
+
+    @property
+    def client_count(self) -> int:
+        with self._lock:
+            return len(self.clients)
+
+    def broadcast(self, event: dict) -> int:
+        with self._lock:
+            targets = list(self.clients)
+        return sum(1 for ws in targets if self._send(ws, event))
+
+    def stop(self):
+        if self._server:
+            self._server.shutdown()
+        with self._lock:
+            for ws in list(self.clients):
+                try:
+                    ws.close()
+                except Exception:  # noqa: BLE001
+                    pass
+            self.clients.clear()
 
 
 class Transport:

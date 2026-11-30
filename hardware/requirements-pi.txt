@@ -3,4 +3,5 @@
 #   sudo raspi-config  -> Interface Options -> SPI -> Enable  (MCP3008 mode)
 RPi.GPIO>=0.7
 spidev>=3.6
-websocket-client>=1.7
+websockets>=12.0          # WebSocket server the phone app connects to
+websocket-client>=1.7     # only for the optional --backend forwarding

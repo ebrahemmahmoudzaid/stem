@@ -34,6 +34,8 @@ android {
             // TODO: Add your own signing config for the release build.
             // Signing with the debug keys for now, so `flutter run --release` works.
             signingConfig = signingConfigs.getByName("debug")
+            // Keep OpenCV's JNI-bound classes and the OMR engine when R8 shrinks the release build.
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
 }
@@ -46,4 +48,9 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+dependencies {
+    // Official OpenCV Android SDK (prebuilt native libs) from Maven Central - used by the on-device OMR engine.
+    implementation("org.opencv:opencv:4.10.0")
 }

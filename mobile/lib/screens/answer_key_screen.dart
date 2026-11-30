@@ -27,7 +27,7 @@ class _AnswerKeyScreenState extends State<AnswerKeyScreen> {
 
   Future<void> _load() async {
     try {
-      final k = await services.api.answerKey(widget.exam.id);
+      final k = await services.repo.answerKey(widget.exam.id);
       if (mounted) {
         setState(() => _answers
           ..clear()
@@ -54,7 +54,7 @@ class _AnswerKeyScreenState extends State<AnswerKeyScreen> {
     }
     setState(() => _saving = true);
     try {
-      await services.api.saveAnswerKey(widget.exam.id, _answers);
+      await services.repo.saveAnswerKey(widget.exam.id, _answers);
       if (!mounted) return;
       showSnack(context, 'Answer key saved', color: SGColors.correct);
       Navigator.pop(context, true);

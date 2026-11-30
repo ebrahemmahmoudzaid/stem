@@ -1,6 +1,7 @@
 @echo off
-REM Starts the backend in its own window, then launches the Flutter app.
+REM SmartGrade v2 is a standalone offline Android app: the backend is NOT needed.
+REM This just builds/runs the app. Optional extras:
+REM   run_simulator.bat  - fake Raspberry Pi for testing the accessory features
+REM   run_backend.bat    - optional FastAPI server (future sync/backup)
 cd /d "%~dp0"
-start "SmartGrade Backend" cmd /k run_backend.bat
-timeout /t 5 >nul
-call run_mobile.bat
+call run_mobile.bat %*

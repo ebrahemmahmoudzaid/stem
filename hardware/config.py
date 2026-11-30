@@ -1,5 +1,11 @@
 """SmartGrade Raspberry Pi configuration. Override any value with an
-environment variable of the same name (e.g. SMARTGRADE_SERVER=192.168.1.10:8000)."""
+environment variable of the same name (e.g. PI_WS_PORT=8765).
+
+Architecture (v2): the Raspberry Pi is an OPTIONAL accessory. It runs a small
+WebSocket server; the SmartGrade Android app connects to it directly over the
+local Wi-Fi. No backend is required. Forwarding events to the optional FastAPI
+server is still possible with SMARTGRADE_SERVER / --backend.
+"""
 import os
 
 
@@ -9,8 +15,13 @@ def _env(name, default, cast=str):
 
 
 DEVICE_ID = _env("DEVICE_ID", "SMARTGRADE_PI_01")
-# Windows PC running the backend (LAN IP, NOT localhost)
-SMARTGRADE_SERVER = _env("SMARTGRADE_SERVER", "192.168.1.10:8000")
+# WebSocket server the phone connects to (enter <pi-ip>:PI_WS_PORT in the app)
+PI_WS_HOST = _env("PI_WS_HOST", "0.0.0.0")
+PI_WS_PORT = _env("PI_WS_PORT", 8765, int)
+
+# OPTIONAL: also forward events to the SmartGrade FastAPI server (future sync).
+# Empty = disabled (default).
+SMARTGRADE_SERVER = _env("SMARTGRADE_SERVER", "")
 WS_URL = f"ws://{SMARTGRADE_SERVER}/ws/hardware?role=device&device_id={DEVICE_ID}"
 HTTP_EVENT_URL = f"http://{SMARTGRADE_SERVER}/api/hardware/events"
 
@@ -34,5 +45,5 @@ LOW_LIGHT_THRESHOLD = _env("LOW_LIGHT_THRESHOLD", 0.35, float)  # 0 = dark .. 1 
 LIGHT_HYSTERESIS = 0.08
 
 LOOP_INTERVAL_S = 0.2
-HEARTBEAT_S = 10.0
+HEARTBEAT_S = 5.0   # the app treats ~3 missed heartbeats as a disconnect
 RECONNECT_S = 3.0

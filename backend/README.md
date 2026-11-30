@@ -1,4 +1,8 @@
-# SmartGrade backend
+# SmartGrade backend (optional)
+
+> The Android app (v2) grades sheets offline on the phone and does not need this server. It's kept as
+> the future sync/backup service and as the **reference OMR engine**: the Android Java engine is tested
+> against it in `tests/test_android_omr_parity.py`.
 
 FastAPI + SQLAlchemy 2 + SQLite + OpenCV.
 

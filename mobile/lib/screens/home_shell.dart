@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 
-import '../services/app_state.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/mode_indicator.dart';
 import 'dashboard_screen.dart';
 import 'exams_screen.dart';
+import 'pi_settings_screen.dart';
 import 'results_screen.dart';
+import 'review_queue_screen.dart';
 import 'scan_screen.dart';
 import 'settings_screen.dart';
 import 'students_screen.dart';
@@ -20,31 +22,12 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> {
   int _index = 0;
 
-  static const _titles = ['Dashboard', 'Students', 'Exams', 'Scan Sheet', 'Results', 'Settings'];
-
-  @override
-  void initState() {
-    super.initState();
-    services.hardware.addListener(_hw);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!services.settings.configured && mounted) {
-        showSnack(context, 'Set the backend server IP in Settings first.', color: SGColors.review);
-        setState(() => _index = 5);
-      }
-    });
-  }
-
-  void _hw() {
-    if (mounted) setState(() {});
-  }
-
-  @override
-  void dispose() {
-    services.hardware.removeListener(_hw);
-    super.dispose();
-  }
+  // 0-4 are in the bottom bar; 5-6 only in the drawer. Raspberry Pi opens its own page.
+  static const _titles = ['Dashboard', 'Students', 'Exams', 'Scan Sheet', 'Scan History', 'Manual Review', 'Settings'];
 
   void go(int i) => setState(() => _index = i);
+
+  void _openPi() => Navigator.push(context, MaterialPageRoute(builder: (_) => const PiSettingsScreen()));
 
   Widget _page() {
     switch (_index) {
@@ -58,6 +41,8 @@ class _HomeShellState extends State<HomeShell> {
         return const ScanScreen();
       case 4:
         return const ResultsScreen();
+      case 5:
+        return const ReviewQueueScreen();
       default:
         return const SettingsScreen();
     }
@@ -65,40 +50,38 @@ class _HomeShellState extends State<HomeShell> {
 
   @override
   Widget build(BuildContext context) {
-    final hw = services.hardware;
     return Scaffold(
       appBar: AppBar(
         title: Text(_titles[_index], style: const TextStyle(fontWeight: FontWeight.w700)),
         actions: [
-          Tooltip(
-            message: hw.connected
-                ? (hw.devicesOnline > 0 ? 'Raspberry Pi online' : 'Server live link OK, no Pi connected')
-                : 'Hardware link offline (manual capture still works)',
-            child: Icon(
-              hw.connected ? (hw.devicesOnline > 0 ? Icons.sensors : Icons.sensors_outlined) : Icons.sensors_off,
-              color: hw.connected ? (hw.devicesOnline > 0 ? Colors.lightGreenAccent : Colors.white70) : Colors.white38,
-            ),
+          Padding(
+            padding: const EdgeInsets.only(right: 4),
+            child: Center(child: ModeIndicator(compact: MediaQuery.of(context).size.width < 380, dark: true, onTap: _openPi)),
           ),
-          IconButton(icon: const Icon(Icons.settings), tooltip: 'Settings', onPressed: () => go(5)),
+          IconButton(icon: const Icon(Icons.settings), tooltip: 'Settings', onPressed: () => go(6)),
         ],
       ),
       drawer: NavigationDrawer(
         selectedIndex: _index,
         onDestinationSelected: (i) {
           Navigator.pop(context);
-          go(i);
+          if (i == _drawer.length - 1) {
+            _openPi();
+          } else {
+            go(i);
+          }
         },
         children: [
           const Padding(
-            padding: EdgeInsets.fromLTRB(24, 24, 16, 16),
+            padding: EdgeInsets.fromLTRB(24, 24, 16, 8),
             child: Row(children: [
               SGLogo(size: 44),
               SizedBox(width: 12),
               Text('SmartGrade', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: SGColors.primary)),
             ]),
           ),
-          for (final d in _destinations)
-            NavigationDrawerDestination(icon: Icon(d.$1), selectedIcon: Icon(d.$2), label: Text(d.$3)),
+          const Padding(padding: EdgeInsets.fromLTRB(24, 0, 24, 12), child: ModeIndicator()),
+          for (final d in _drawer) NavigationDrawerDestination(icon: Icon(d.$1), selectedIcon: Icon(d.$2), label: Text(d.$3)),
         ],
       ),
       body: SafeArea(child: _page()),
@@ -108,19 +91,20 @@ class _HomeShellState extends State<HomeShell> {
         labelBehavior: NavigationDestinationLabelBehavior.onlyShowSelected,
         onDestinationSelected: go,
         destinations: [
-          for (final d in _destinations.take(5))
-            NavigationDestination(icon: Icon(d.$1), selectedIcon: Icon(d.$2), label: d.$3),
+          for (final d in _drawer.take(5)) NavigationDestination(icon: Icon(d.$1), selectedIcon: Icon(d.$2), label: d.$3),
         ],
       ),
     );
   }
 
-  static const _destinations = <(IconData, IconData, String)>[
+  static const _drawer = <(IconData, IconData, String)>[
     (Icons.dashboard_outlined, Icons.dashboard, 'Dashboard'),
     (Icons.people_outline, Icons.people, 'Students'),
     (Icons.assignment_outlined, Icons.assignment, 'Exams'),
     (Icons.document_scanner_outlined, Icons.document_scanner, 'Scan'),
-    (Icons.insights_outlined, Icons.insights, 'Results'),
+    (Icons.history_outlined, Icons.history, 'History'),
+    (Icons.rate_review_outlined, Icons.rate_review, 'Manual Review'),
     (Icons.settings_outlined, Icons.settings, 'Settings'),
+    (Icons.router_outlined, Icons.router, 'Raspberry Pi'),
   ];
 }

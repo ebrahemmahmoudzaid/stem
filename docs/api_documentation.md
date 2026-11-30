@@ -1,4 +1,9 @@
-# SmartGrade REST / WebSocket API
+# SmartGrade REST / WebSocket API (optional server)
+
+> Since v2 the Android app works fully offline and **does not call this API**. The FastAPI server is kept
+> for future sync, backup, multi-device access and administration, and as the reference OMR implementation.
+> The Raspberry Pi now talks to the app directly (see `hardware_integration.md`). The `/ws/hardware` hub
+> below is only used with the controller's optional `--backend` flag.
 
 Base URL: `http://<PC-LAN-IP>:8000`. Interactive docs: `/docs` (Swagger), `/redoc`.
 Errors are returned as `{"detail": "..."}` with 400, 404, 409, 422 or 500.
