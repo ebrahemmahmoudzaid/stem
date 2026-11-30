@@ -1,0 +1,73 @@
+{
+  "student": {
+    "student_code": "202401",
+    "full_name": "Sara Ahmed"
+  },
+  "exam": {
+    "title": "Sample Math Quiz",
+    "subject": "Mathematics",
+    "total_questions": 20,
+    "choices_count": 4,
+    "description": "Synthetic demo exam for SmartGrade"
+  },
+  "exam_id_on_sheet": "001",
+  "answer_key": [
+    "A",
+    "C",
+    "B",
+    "D",
+    "A",
+    "B",
+    "C",
+    "D",
+    "A",
+    "B",
+    "C",
+    "D",
+    "A",
+    "B",
+    "C",
+    "D",
+    "B",
+    "A",
+    "D",
+    "C"
+  ],
+  "expected_results": {
+    "sheet_01_perfect.jpg": {
+      "correct": 20,
+      "wrong": 0,
+      "unanswered": 0,
+      "needs_review": 0,
+      "percentage": 100.0
+    },
+    "sheet_02_mixed_80.jpg": {
+      "correct": 16,
+      "wrong": 3,
+      "unanswered": 1,
+      "needs_review": 0,
+      "percentage": 80.0
+    },
+    "sheet_03_multi_partial.jpg": {
+      "correct": 15,
+      "wrong": 0,
+      "unanswered": 2,
+      "needs_review": 3,
+      "percentage": 75.0
+    },
+    "sheet_04_photo_perspective.jpg": {
+      "correct": 16,
+      "wrong": 3,
+      "unanswered": 1,
+      "needs_review": 0,
+      "percentage": 80.0
+    },
+    "sheet_05_upside_down.jpg": {
+      "correct": 20,
+      "wrong": 0,
+      "unanswered": 0,
+      "needs_review": 0,
+      "percentage": 100.0
+    }
+  }
+}
