@@ -1,0 +1,2 @@
+# Simulator on Windows (no GPIO needed)
+websocket-client>=1.7

@@ -1,0 +1,6 @@
+# On the Raspberry Pi Zero W (Raspberry Pi OS):
+#   sudo apt install python3-rpi.gpio python3-spidev   (or pip)
+#   sudo raspi-config  -> Interface Options -> SPI -> Enable  (MCP3008 mode)
+RPi.GPIO>=0.7
+spidev>=3.6
+websocket-client>=1.7

@@ -1,0 +1,26 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+backend/*.db
+backend/uploads/*
+!backend/uploads/.gitkeep
+backend/reports/
+*.log
+# Flutter
+mobile/.dart_tool/
+mobile/build/
+mobile/.flutter-plugins
+mobile/.flutter-plugins-dependencies
+mobile/.packages
+mobile/android/.gradle/
+mobile/android/local.properties
+mobile/android/app/debug/
+mobile/android/app/release/
+mobile/android/**/GeneratedPluginRegistrant.java
+mobile/android/key.properties
+mobile/ios/
+*.iml
+.idea/
+.vscode/
