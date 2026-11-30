@@ -62,6 +62,10 @@ Finding your IP manually: run `ipconfig` and use the **IPv4 Address** of the Wi-
 Hardware without a Pi: `run_simulator.bat demo` (or run it interactively) sends PAPER_DETECTED / LOW_LIGHT
 events to the backend, and the app reacts as it would to the real device.
 
+**Flutter: always run `flutter pub get` inside `mobile\` after cloning or pulling**, and run `flutter analyze`
+from inside `mobile\`, not from the repo root. Otherwise every import shows `uri_does_not_exist` and every widget
+shows as undefined, because the package files (`mobile\.dart_tool\`) are not stored in Git.
+
 Tests: `run_tests.bat` (runs pytest, plus `flutter analyze`/`flutter test` if Flutter is installed).
 
 ## The demo flow
