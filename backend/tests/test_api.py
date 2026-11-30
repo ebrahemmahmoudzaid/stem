@@ -114,3 +114,58 @@ def test_database_persistence_across_sessions(client):
         assert db.query(Student).filter_by(student_code="PERSIST1").one().full_name == "Persist Me"
         sub = db.query(Submission).first()
         assert sub is not None and len(sub.answers) == sub.total_questions
+
+
+def test_teacher_review_override(client, sample_meta, sheets_dir):
+    """Needs-review questions can be resolved by the teacher; score is recomputed."""
+    exams = [e for e in client.get("/api/exams").json() if e["title"] == sample_meta["exam"]["title"]]
+    students = client.get("/api/students", params={"search": "202401"}).json()
+    with open(os.path.join(sheets_dir, "sheet_03_multi_partial.jpg"), "rb") as f:
+        r = client.post("/api/grading/scan", data={"exam_id": str(exams[0]["id"]), "student_id": str(students[0]["id"])},
+                        files={"image": ("s.jpg", f, "image/jpeg")})
+    sub = r.json()
+    assert (sub["correct_count"], sub["review_count"], sub["percentage"]) == (15, 3, 75.0)
+    assert sub["choices_count"] == 4
+    key = sample_meta["answer_key"]
+    # Q2 had A and C marked; teacher decides the intended answer was the correct one
+    r = client.patch(f"/api/grading/results/{sub['id']}/answers/2", json={"selected_answer": key[1].lower()})
+    assert r.status_code == 200
+    j = r.json()
+    q2 = next(a for a in j["answers"] if a["question_number"] == 2)
+    assert q2["status"] == "correct" and q2["manually_reviewed"] is True and q2["confidence"] == 1.0
+    assert (j["correct_count"], j["review_count"], j["percentage"]) == (16, 2, 80.0)
+    # Q9 -> wrong choice, Q5 -> teacher says blank
+    wrong = "ABCD"[("ABCD".index(key[8]) + 1) % 4]
+    client.patch(f"/api/grading/results/{sub['id']}/answers/9", json={"selected_answer": wrong})
+    j = client.patch(f"/api/grading/results/{sub['id']}/answers/5", json={"selected_answer": None}).json()
+    assert (j["correct_count"], j["wrong_count"], j["unanswered_count"], j["review_count"]) == (16, 1, 3, 0)
+    # persisted
+    again = client.get(f"/api/grading/results/{sub['id']}").json()
+    assert again["percentage"] == 80.0 and again["review_count"] == 0
+    # validation
+    assert client.patch(f"/api/grading/results/{sub['id']}/answers/2", json={"selected_answer": "E"}).status_code == 422
+    assert client.patch(f"/api/grading/results/{sub['id']}/answers/99", json={"selected_answer": "A"}).status_code == 404
+    assert client.patch(f"/api/grading/results/999999/answers/1", json={"selected_answer": "A"}).status_code == 404
+
+
+def test_migration_adds_column_to_old_database(tmp_path):
+    """A v1.0 database without manually_reviewed is upgraded in place."""
+    import sqlite3
+    from sqlalchemy import create_engine, inspect
+    import app.database as dbm
+    path = tmp_path / "old.db"
+    con = sqlite3.connect(path)
+    con.execute("CREATE TABLE student_answers (id INTEGER PRIMARY KEY, submission_id INTEGER, question_number INTEGER,"
+                " selected_answer VARCHAR, correct_answer VARCHAR, status VARCHAR, confidence FLOAT)")
+    con.execute("INSERT INTO student_answers VALUES (1, 1, 1, 'A', 'A', 'correct', 1.0)")
+    con.commit(); con.close()
+    old_engine = dbm.engine
+    dbm.engine = create_engine(f"sqlite:///{path}")
+    try:
+        dbm._migrate()
+        cols = {c["name"] for c in inspect(dbm.engine).get_columns("student_answers")}
+        assert "manually_reviewed" in cols
+        dbm._migrate()  # idempotent
+    finally:
+        dbm.engine.dispose()
+        dbm.engine = old_engine

@@ -47,6 +47,7 @@ class AnswerDetail {
   final String? correctAnswer;
   final String status;
   final double confidence;
+  final bool manuallyReviewed;
 
   AnswerDetail({
     required this.questionNumber,
@@ -54,6 +55,7 @@ class AnswerDetail {
     required this.correctAnswer,
     required this.status,
     required this.confidence,
+    this.manuallyReviewed = false,
   });
 
   factory AnswerDetail.fromJson(Map<String, dynamic> j) => AnswerDetail(
@@ -62,6 +64,7 @@ class AnswerDetail {
         correctAnswer: j['correct_answer'] as String?,
         status: j['status'] as String,
         confidence: (j['confidence'] as num).toDouble(),
+        manuallyReviewed: (j['manually_reviewed'] ?? false) as bool,
       );
 }
 
@@ -72,6 +75,7 @@ class SubmissionResult {
   final String studentCode;
   final String studentName;
   final String examTitle;
+  final int choicesCount;
   final int totalQuestions;
   final int correct;
   final int wrong;
@@ -90,6 +94,7 @@ class SubmissionResult {
     required this.studentCode,
     required this.studentName,
     required this.examTitle,
+    this.choicesCount = 4,
     required this.totalQuestions,
     required this.correct,
     required this.wrong,
@@ -109,6 +114,7 @@ class SubmissionResult {
         studentCode: j['student_code'] as String,
         studentName: j['student_name'] as String,
         examTitle: j['exam_title'] as String,
+        choicesCount: (j['choices_count'] ?? 4) as int,
         totalQuestions: j['total_questions'] as int,
         correct: j['correct_count'] as int,
         wrong: j['wrong_count'] as int,

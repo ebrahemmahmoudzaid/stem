@@ -38,3 +38,24 @@ def get_db():
 def init_db():
     from . import models  # noqa: F401  (register tables)
     Base.metadata.create_all(bind=engine)
+    _migrate()
+
+
+# Columns added after v1.0. create_all() never alters existing tables, so add
+# them to databases created by older versions.
+_ADDED_COLUMNS = {
+    "student_answers": {"manually_reviewed": "BOOLEAN NOT NULL DEFAULT 0"},
+}
+
+
+def _migrate():
+    from sqlalchemy import inspect, text
+    insp = inspect(engine)
+    with engine.begin() as conn:
+        for table, cols in _ADDED_COLUMNS.items():
+            if not insp.has_table(table):
+                continue
+            existing = {c["name"] for c in insp.get_columns(table)}
+            for name, ddl in cols.items():
+                if name not in existing:
+                    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}"))

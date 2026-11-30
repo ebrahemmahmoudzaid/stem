@@ -55,8 +55,9 @@ answer_keys(id, exam_id→exams, question_number, correct_answer)      UNIQUE(ex
 submissions(id, student_id→students, exam_id→exams, image_path, total_questions, correct_count,
             wrong_count, unanswered_count, review_count, percentage, warnings, created_at)
 student_answers(id, submission_id→submissions, question_number, selected_answer, correct_answer,
-                status, confidence)
+                status, confidence, manually_reviewed)
 ```
+Columns added after v1.0 are added to existing databases at startup (`database._migrate`).
 Foreign keys use `ON DELETE CASCADE`. Deleting an exam or a student removes their results.
 
 ## Mobile app structure

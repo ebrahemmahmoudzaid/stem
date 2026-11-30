@@ -5,7 +5,8 @@ FastAPI + SQLAlchemy 2 + SQLite + OpenCV.
 ```bash
 pip install -r requirements.txt
 uvicorn app.main:app --host 0.0.0.0 --port 8000     # from backend/
-python -m pytest -q                                   # 38 tests
+python -m pytest -q                                   # 41 tests
+python ../scripts/train_bubble_classifier.py          # retrain experimental ML model (synthetic data)
 ```
 
 Interactive API docs: `http://<host>:8000/docs`.

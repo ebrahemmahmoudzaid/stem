@@ -46,4 +46,24 @@ void main() {
     final e = Exam.fromJson({'id': 1, 'title': 't', 'total_questions': 5, 'choices_count': 3});
     expect(e.choices, ['A', 'B', 'C']);
   });
+
+  test('manual review flag and choices_count are parsed', () {
+    final a = AnswerDetail.fromJson({
+      'question_number': 3,
+      'selected_answer': 'B',
+      'correct_answer': 'B',
+      'status': 'correct',
+      'confidence': 1.0,
+      'manually_reviewed': true
+    });
+    expect(a.manuallyReviewed, isTrue);
+    final old = AnswerDetail.fromJson({
+      'question_number': 3,
+      'selected_answer': null,
+      'correct_answer': 'B',
+      'status': 'unanswered',
+      'confidence': 0.0
+    });
+    expect(old.manuallyReviewed, isFalse);
+  });
 }

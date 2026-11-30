@@ -44,6 +44,69 @@ class _ResultDetailScreenState extends State<ResultDetailScreen> {
     }
   }
 
+  /// Bottom sheet where the teacher records what is really on the paper.
+  Future<void> _review(AnswerDetail a) async {
+    final r = _r!;
+    final choices = const ['A', 'B', 'C', 'D'].sublist(0, r.choicesCount);
+    // Returns the chosen letter, '' for blank, or null if dismissed.
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (c) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text('Review question ${a.questionNumber}',
+                style: Theme.of(c).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+            const SizedBox(height: 4),
+            Text(
+                'Scanner read: ${a.selectedAnswer ?? 'nothing'}  -  Status: ${SGColors.labelForStatus(a.status)}'
+                '\nCorrect answer: ${a.correctAnswer ?? '-'}',
+                style: const TextStyle(color: Colors.black54)),
+            const SizedBox(height: 16),
+            const Text('What did the student mark on the paper?', style: TextStyle(fontWeight: FontWeight.w600)),
+            const SizedBox(height: 10),
+            Row(children: [
+              for (final ch in choices)
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: FilledButton.tonal(
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size.fromHeight(52),
+                        backgroundColor: ch == a.correctAnswer ? SGColors.tint(SGColors.correct, 0.18) : null,
+                      ),
+                      onPressed: () => Navigator.pop(c, ch),
+                      child: Text(ch, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+                    ),
+                  ),
+                ),
+            ]),
+            const SizedBox(height: 10),
+            OutlinedButton.icon(
+              onPressed: () => Navigator.pop(c, ''),
+              icon: const Icon(Icons.remove_circle_outline),
+              label: const Text('Left blank / invalid'),
+            ),
+          ]),
+        ),
+      ),
+    );
+    if (picked == null || !mounted) return;
+    try {
+      final updated = await services.api.overrideAnswer(r.id, a.questionNumber, picked.isEmpty ? null : picked);
+      if (!mounted) return;
+      setState(() => _r = updated);
+      showSnack(
+          context,
+          'Q${a.questionNumber} updated - score now ${updated.score} '
+          '(${updated.percentage.toStringAsFixed(1)}%)',
+          color: SGColors.correct);
+    } catch (e) {
+      if (mounted) showSnack(context, e.toString(), error: true);
+    }
+  }
+
   Future<void> _delete() async {
     if (!await confirmDialog(context, 'Delete result?', 'This submission will be permanently removed.')) return;
     try {
@@ -138,8 +201,8 @@ class _ResultDetailScreenState extends State<ResultDetailScreen> {
           Padding(
             padding: const EdgeInsets.only(top: 12),
             child: Text(
-              '${r.review} question(s) had multiple, partial or unclear marks. They are NOT counted as correct - '
-              'please check them on the paper sheet.',
+              '${r.review} question(s) had multiple, partial or unclear marks. They are NOT counted as correct. '
+              'Check them on the paper and tap a question to record the real answer.',
               style: const TextStyle(color: SGColors.review, fontSize: 12),
             ),
           ),
@@ -200,36 +263,53 @@ class _ResultDetailScreenState extends State<ResultDetailScreen> {
 
   Widget _answerRow(AnswerDetail a) {
     final c = SGColors.forStatus(a.status);
-    return Container(
-      margin: const EdgeInsets.only(bottom: 4),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Material(
         color: SGColors.tint(c, 0.08),
         borderRadius: BorderRadius.circular(12),
-        border: Border(left: BorderSide(color: c, width: 4)),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => _review(a),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              border: Border(left: BorderSide(color: c, width: 4)),
+            ),
+            child: Row(children: [
+              SizedBox(
+                  width: 44, child: Text('${a.questionNumber}', style: const TextStyle(fontWeight: FontWeight.w700))),
+              Expanded(
+                child: Text(a.selectedAnswer ?? '-',
+                    style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        color: a.status == 'correct'
+                            ? SGColors.correct
+                            : (a.status == 'wrong' ? SGColors.wrong : Colors.black87))),
+              ),
+              Expanded(child: Text(a.correctAnswer ?? '-', style: const TextStyle(fontWeight: FontWeight.w700))),
+              SizedBox(
+                width: 120,
+                child: Row(children: [
+                  Icon(SGColors.iconForStatus(a.status), color: c, size: 18),
+                  const SizedBox(width: 4),
+                  Flexible(
+                      child: Text(SGColors.labelForStatus(a.status),
+                          style: TextStyle(color: c, fontSize: 12, fontWeight: FontWeight.w600))),
+                  if (a.manuallyReviewed)
+                    const Tooltip(
+                      message: 'Corrected by teacher',
+                      child: Padding(
+                        padding: EdgeInsets.only(left: 4),
+                        child: Icon(Icons.verified_user, size: 14, color: SGColors.primary),
+                      ),
+                    ),
+                ]),
+              ),
+            ]),
+          ),
+        ),
       ),
-      child: Row(children: [
-        SizedBox(width: 44, child: Text('${a.questionNumber}', style: const TextStyle(fontWeight: FontWeight.w700))),
-        Expanded(
-          child: Text(a.selectedAnswer ?? '-',
-              style: TextStyle(
-                  fontWeight: FontWeight.w700,
-                  color: a.status == 'correct'
-                      ? SGColors.correct
-                      : (a.status == 'wrong' ? SGColors.wrong : Colors.black87))),
-        ),
-        Expanded(child: Text(a.correctAnswer ?? '-', style: const TextStyle(fontWeight: FontWeight.w700))),
-        SizedBox(
-          width: 120,
-          child: Row(children: [
-            Icon(SGColors.iconForStatus(a.status), color: c, size: 18),
-            const SizedBox(width: 4),
-            Flexible(
-                child: Text(SGColors.labelForStatus(a.status),
-                    style: TextStyle(color: c, fontSize: 12, fontWeight: FontWeight.w600))),
-          ]),
-        ),
-      ]),
     );
   }
 }

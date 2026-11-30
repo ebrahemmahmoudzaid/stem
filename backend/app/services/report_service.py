@@ -17,6 +17,7 @@ def submission_summary(s: Submission) -> dict:
         "student_code": s.student.student_code,
         "student_name": s.student.full_name,
         "exam_title": s.exam.title,
+        "choices_count": s.exam.choices_count,
         "total_questions": s.total_questions,
         "correct_count": s.correct_count,
         "wrong_count": s.wrong_count,
@@ -34,6 +35,7 @@ def submission_detail(s: Submission) -> dict:
     d["answers"] = [{
         "question_number": a.question_number, "selected_answer": a.selected_answer,
         "correct_answer": a.correct_answer, "status": a.status, "confidence": a.confidence,
+        "manually_reviewed": bool(a.manually_reviewed),
     } for a in s.answers]
     return d
 
@@ -73,7 +75,8 @@ def submission_pdf(s: Submission) -> bytes:
              ("GRID", (0, 0), (-1, -1), 0.3, colors.lightgrey), ("FONTSIZE", (0, 0), (-1, -1), 8)]
     for i, a in enumerate(s.answers, start=1):
         rows.append([a.question_number, a.selected_answer or "-", a.correct_answer or "-",
-                     STATUS_LABEL.get(a.status, a.status), f"{a.confidence:.2f}"])
+                     STATUS_LABEL.get(a.status, a.status) + (" (teacher)" if a.manually_reviewed else ""),
+                     f"{a.confidence:.2f}"])
         style.append(("BACKGROUND", (0, i), (-1, i), color_for.get(a.status, colors.white)))
     qt = Table(rows, colWidths=[15 * mm, 30 * mm, 30 * mm, 40 * mm, 20 * mm], repeatRows=1)
     qt.setStyle(TableStyle(style))

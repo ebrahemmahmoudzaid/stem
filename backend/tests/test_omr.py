@@ -129,3 +129,14 @@ def test_real_printed_pdf_template(tmp_path, engine):
     r = engine.process_array(photo_effect(img, seed=11), num_questions=75)
     assert [q.selected for q in r.questions] == [ans[q] for q in range(1, 76)]
     assert r.student_id.value == "314159" and r.exam_id.value == "012"
+
+
+def test_shipped_ml_model_loads_and_reads_sheet(engine):
+    """The committed experimental model (synthetic-trained) loads and agrees
+    with the rule-based reader on a synthetic sheet."""
+    from app.services.ml_classifier import CentroidBubbleClassifier
+    ml = OMREngine(CentroidBubbleClassifier())
+    img = photo_effect(render_png(answers={1: "B", 2: ["A", "D"], 3: ("partial", "C")}), seed=21)
+    r = ml.process_array(img, num_questions=4)
+    assert [q.status for q in r.questions] == ["answered", "multiple", "needs_review", "blank"]
+    assert r.questions[0].selected == "B"

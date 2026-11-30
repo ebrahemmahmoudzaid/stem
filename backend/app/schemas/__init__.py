@@ -85,6 +85,23 @@ class AnswerDetail(BaseModel):
     correct_answer: Optional[str]
     status: str
     confidence: float
+    manually_reviewed: bool = False
+
+
+class AnswerOverride(BaseModel):
+    """Teacher's decision for one question after looking at the paper.
+    selected_answer = the choice the student really marked, or null for blank."""
+    selected_answer: Optional[str] = Field(None, max_length=1)
+
+    @field_validator("selected_answer")
+    @classmethod
+    def upper(cls, v):
+        if v is None or v.strip() == "":
+            return None
+        v = v.strip().upper()
+        if v not in CHOICES:
+            raise ValueError(f"must be one of {CHOICES} or null")
+        return v
 
 
 class SubmissionOut(BaseModel):
@@ -95,6 +112,7 @@ class SubmissionOut(BaseModel):
     student_code: str
     student_name: str
     exam_title: str
+    choices_count: int = 4
     total_questions: int
     correct_count: int
     wrong_count: int

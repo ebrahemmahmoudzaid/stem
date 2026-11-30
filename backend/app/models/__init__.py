@@ -2,7 +2,7 @@
 from datetime import datetime, timezone
 from typing import List, Optional
 
-from sqlalchemy import DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from ..database import Base
@@ -74,4 +74,5 @@ class StudentAnswer(Base):
     correct_answer: Mapped[Optional[str]] = mapped_column(String(1), nullable=True)
     status: Mapped[str] = mapped_column(String(16))  # correct|wrong|unanswered|needs_review
     confidence: Mapped[float] = mapped_column(Float, default=0.0)
+    manually_reviewed: Mapped[bool] = mapped_column(Boolean, default=False)
     submission: Mapped[Submission] = relationship(back_populates="answers")

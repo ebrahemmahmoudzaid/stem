@@ -55,6 +55,7 @@ Errors: 400 invalid image · 404 exam/student not found · 409 no answer key · 
 | GET | `/api/grading/results?exam_id=&student_id=` (summaries, newest first) |
 | GET | `/api/grading/results/{id}` (with `answers`) |
 | GET | `/api/grading/results/{id}/report.pdf` |
+| PATCH | `/api/grading/results/{id}/answers/{q}` with body `{"selected_answer":"B"}` or `{"selected_answer":null}` (blank). This is the teacher's review: status becomes correct, wrong or unanswered, the counts and percentage are recalculated, `manually_reviewed` is set to true, and `RESULT_UPDATED` is broadcast. |
 | DELETE | `/api/grading/results/{id}` |
 
 ## Hardware

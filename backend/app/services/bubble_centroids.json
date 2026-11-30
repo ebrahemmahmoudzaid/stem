@@ -1,0 +1,36 @@
+{
+  "centroids": {
+    "empty": [
+      0.0,
+      0.0,
+      0.37666746973991394
+    ],
+    "partial": [
+      0.44123145937919617,
+      0.5615217089653015,
+      0.538923442363739
+    ],
+    "filled": [
+      1.0,
+      1.0,
+      0.9255390167236328
+    ]
+  },
+  "counts": {
+    "empty": 3601,
+    "partial": 230,
+    "filled": 969
+  },
+  "meta": {
+    "trained_on": "synthetic sheets only",
+    "train_samples": 4800,
+    "test_samples": 1600,
+    "features": [
+      "fill_ratio",
+      "center_fill",
+      "patch_ink"
+    ],
+    "test_accuracy_centroid": 1.0,
+    "test_accuracy_fill-ratio": 0.9988
+  }
+}

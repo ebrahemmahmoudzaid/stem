@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from ..database import get_db
 from ..hardware.websocket_manager import manager
 from ..models import Exam, Student, StudentAnswer, Submission
-from ..schemas import SubmissionOut
+from ..schemas import AnswerOverride, SubmissionOut
 from ..services import grading_service, image_service, report_service
 from ..services.omr_service import OMREngine, OMRError, get_default_engine
 
@@ -119,6 +119,30 @@ def get_report_pdf(rid: int, db: Session = Depends(get_db)):
     pdf = report_service.submission_pdf(_get(db, rid))
     return Response(pdf, media_type="application/pdf",
                     headers={"Content-Disposition": f'attachment; filename="smartgrade_result_{rid}.pdf"'})
+
+
+@router.patch("/results/{rid}/answers/{question_number}", response_model=SubmissionOut)
+async def override_answer(rid: int, question_number: int, body: AnswerOverride, db: Session = Depends(get_db)):
+    """Teacher review: set what the student actually marked for one question
+    (typically a Needs Review one). Status and the submission's score are
+    recomputed; the row is flagged manually_reviewed."""
+    sub = _get(db, rid)
+    ans = next((a for a in sub.answers if a.question_number == question_number), None)
+    if ans is None:
+        raise HTTPException(404, f"Question {question_number} not in this result")
+    if body.selected_answer and body.selected_answer not in "ABCD"[: sub.exam.choices_count]:
+        raise HTTPException(422, f"Exam only has choices A-{'ABCD'[sub.exam.choices_count - 1]}")
+    ans.selected_answer = body.selected_answer
+    ans.status = grading_service.status_for(body.selected_answer, ans.correct_answer)
+    ans.confidence = 1.0
+    ans.manually_reviewed = True
+    for k, v in grading_service.recount([a.status for a in sub.answers], sub.total_questions).items():
+        setattr(sub, k, v)
+    db.commit()
+    db.refresh(sub)
+    await manager.broadcast_to_clients({"event": "RESULT_UPDATED", "submission_id": sub.id,
+                                        "percentage": sub.percentage})
+    return report_service.submission_detail(sub)
 
 
 @router.delete("/results/{rid}", status_code=204)

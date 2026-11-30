@@ -18,11 +18,11 @@ switches on the light when it is too dark.
 
 | Path | What it is |
 |---|---|
-| `backend/` | FastAPI + SQLAlchemy + SQLite API, OMR engine, grading engine, reports, WebSocket hub, 38 pytest tests |
+| `backend/` | FastAPI + SQLAlchemy + SQLite API, OMR engine, grading engine, reports, WebSocket hub, 41 pytest tests |
 | `backend/app/services/sheet_template.py` | **The single source of truth for sheet geometry**, used by both the PDF generator and the OMR engine |
 | `mobile/` | Flutter (Material 3) Android app: splash, dashboard, students, exams, answer key, camera scan, results, review, settings |
 | `hardware/` | Raspberry Pi controller, Windows sensor simulator, config, wiring notes |
-| `scripts/` | Bubble-sheet PDF generator, synthetic test sheet generator, sample-data seeder, LAN-IP helper |
+| `scripts/` | Bubble-sheet PDF generator, synthetic test sheet generator, ML trainer, app-icon generator, sample-data seeder, LAN-IP helper |
 | `sample_data/` | Printable `smartgrade_bubble_sheet.pdf`, 5 synthetic answer sheets, the sample answer key |
 | `docs/` | Architecture, API, hardware integration, wiring diagram |
 | `*.bat` | Windows setup and run scripts |
@@ -86,7 +86,7 @@ The Exam ID on the sheet is the exam's database id, shown as "ID 001" on the Exa
 | Sheet detection, rotation and perspective correction | OpenCV: Otsu threshold, contour analysis, `getPerspectiveTransform` (classical CV) |
 | Bubble reading | OpenCV: Gaussian blur, adaptive threshold, **fill ratio** in a circular mask, rule-based thresholds and **confidence scores** (classical CV, *not* a trained model) |
 | Grading | Deterministic rules (`grading_service.py`) |
-| ML (experimental, **off by default**) | `ml_classifier.py`: a nearest-centroid classifier (empty/partial/filled) behind the same `BubbleClassifier` interface. It is only exercised in tests on **synthetic** patches. **No model was trained on real scanned sheets.** Enable it with `SMARTGRADE_CLASSIFIER=ml` once a `bubble_centroids.json` model exists. |
+| ML (experimental, **off by default**) | `ml_classifier.py`: a nearest-centroid classifier (empty/partial/filled) behind the same `BubbleClassifier` interface. `scripts/train_bubble_classifier.py` trains it on bubble crops from **synthetic** sheets and writes `backend/app/services/bubble_centroids.json`, which is committed. Held-out accuracy is 100% on synthetic data. That number says nothing about real photos, and **no model was trained on real scanned sheets.** Enable it with `SMARTGRADE_CLASSIFIER=ml`. `/api/health` reports which classifier is active. |
 
 The `BubbleClassifier` protocol in `omr_service.py` is the plug-in point for a future model (for example a
 small CNN trained on labelled real bubble crops).
@@ -94,7 +94,7 @@ small CNN trained on labelled real bubble crops).
 ## Honest status and limitations
 
 * **Verified here (Linux CI container):**
-  * All 38 backend tests pass: CRUD, validation, grading, empty/multiple/uncertain answers, persistence,
+  * All 41 backend tests pass: CRUD, validation, grading, empty/multiple/uncertain answers, persistence,
     OMR on synthetic and perspective-distorted sheets, the rasterized real PDF, and hardware event logic.
   * Live uvicorn run: the seeder scanned all 5 sample sheets with the expected scores, and simulator events
     were relayed over WebSocket to a client.
@@ -109,7 +109,9 @@ small CNN trained on labelled real bubble crops).
   were physically tested.
 * The OMR engine reads **only the SmartGrade template**. It does not recognise arbitrary bubble sheets.
 * Questions with several marks, partial marks or low confidence are marked **Needs Review** and are never
-  counted as correct. Manual override of a review question is not implemented yet.
+  counted as correct until a teacher resolves them. On the Result screen, tap a question and pick what is on the
+  paper (`PATCH /api/grading/results/{id}/answers/{q}`). The score is recalculated and the row is marked as
+  teacher-corrected.
 * No authentication. Plain HTTP on the LAN (cleartext is enabled in the Android app for development only).
 * The ultrasonic sensor detects an object (a sheet on a clipboard or board) inside a distance threshold. A
   flat sheet lying on a table is not measurable by distance. See `docs/hardware_integration.md`.

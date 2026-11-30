@@ -9,6 +9,7 @@ from ..database import get_db
 from ..hardware.websocket_manager import manager, now_iso
 from ..models import Exam, Student, Submission
 from ..schemas import DashboardStats
+from ..services.omr_service import get_default_engine
 
 router = APIRouter(tags=["system"])
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
@@ -17,7 +18,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.a
 @router.get("/api/health")
 def health():
     return {"status": "ok", "service": "SmartGrade", "timestamp": now_iso(),
-            "hardware_devices": len(manager.devices)}
+            "hardware_devices": len(manager.devices),
+            "omr_classifier": get_default_engine().classifier.name}
 
 
 @router.get("/api/dashboard/stats", response_model=DashboardStats)

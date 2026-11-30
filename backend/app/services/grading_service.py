@@ -94,3 +94,19 @@ def grade(extracted: List[ExtractedAnswer], answer_key: Dict[int, str],
 def from_omr(omr_result) -> List[ExtractedAnswer]:
     return [ExtractedAnswer(q.question_number, q.selected, q.status, q.confidence, list(q.marked))
             for q in omr_result.questions]
+
+
+def status_for(selected, correct) -> str:
+    """Status of a question whose answer is known for certain (e.g. after a
+    teacher's manual review)."""
+    if not selected:
+        return "unanswered"
+    return "correct" if selected == correct else "wrong"
+
+
+def recount(statuses: List[str], total_questions: int) -> dict:
+    c = statuses.count("correct")
+    return {"correct_count": c, "wrong_count": statuses.count("wrong"),
+            "unanswered_count": statuses.count("unanswered"),
+            "review_count": statuses.count("needs_review"),
+            "percentage": round(c / total_questions * 100.0, 2) if total_questions else 0.0}

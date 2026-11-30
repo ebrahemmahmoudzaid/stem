@@ -7,7 +7,8 @@ scanned sheets and is NOT used by default. It exists to demonstrate the
 plug-in point (``BubbleClassifier`` protocol in omr_service.py) for a
 future model trained on real labelled data.
 
-Enable with env var SMARTGRADE_CLASSIFIER=ml (model file required).
+Train: python scripts/train_bubble_classifier.py  (writes bubble_centroids.json)
+Enable with env var SMARTGRADE_CLASSIFIER=ml.
 """
 from __future__ import annotations
 

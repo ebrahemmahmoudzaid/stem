@@ -340,17 +340,23 @@ _default_engine: Optional[OMREngine] = None
 
 
 def get_default_engine() -> OMREngine:
-    """Engine used by the API. Set SMARTGRADE_CLASSIFIER=ml to try the
-    experimental centroid classifier (falls back to fill-ratio rules)."""
+    """Engine used by the API. Set SMARTGRADE_CLASSIFIER=ml to use the
+    experimental centroid classifier (train it with
+    scripts/train_bubble_classifier.py). Falls back to fill-ratio rules,
+    with a logged warning, if the model cannot be loaded."""
     global _default_engine
     if _default_engine is None:
+        import logging
         import os
         clf = None
-        if os.environ.get("SMARTGRADE_CLASSIFIER") == "ml":
+        if os.environ.get("SMARTGRADE_CLASSIFIER", "").lower() == "ml":
             try:
                 from .ml_classifier import CentroidBubbleClassifier
                 clf = CentroidBubbleClassifier()
-            except Exception:  # noqa: BLE001
-                clf = None
+                logging.getLogger("smartgrade").info("OMR classifier: experimental centroid ML model")
+            except Exception as exc:  # noqa: BLE001
+                logging.getLogger("smartgrade").warning(
+                    "SMARTGRADE_CLASSIFIER=ml but model could not be loaded (%s); using fill-ratio rules. "
+                    "Run scripts/train_bubble_classifier.py", exc)
         _default_engine = OMREngine(clf)
     return _default_engine

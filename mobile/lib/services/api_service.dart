@@ -154,6 +154,11 @@ class ApiService {
   Future<SubmissionResult> result(int id) async =>
       SubmissionResult.fromJson(await _send(() => _client.get(_u('/api/grading/results/$id'))) as Map<String, dynamic>);
 
+  /// Teacher review: set what the student actually marked (null = blank).
+  Future<SubmissionResult> overrideAnswer(int resultId, int question, String? selected) async =>
+      SubmissionResult.fromJson(await _send(() => _client.patch(_u('/api/grading/results/$resultId/answers/$question'),
+          headers: _json, body: jsonEncode({'selected_answer': selected}))) as Map<String, dynamic>);
+
   Future<void> deleteResult(int id) async => _send(() => _client.delete(_u('/api/grading/results/$id')));
 
   Uri reportPdfUri(int id) => _u('/api/grading/results/$id/report.pdf');
