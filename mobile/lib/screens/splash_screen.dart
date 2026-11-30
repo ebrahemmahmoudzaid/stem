@@ -1,3 +1,6 @@
+import 'dart:io' show Platform;
+
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import '../services/app_state.dart';
@@ -7,6 +10,20 @@ import 'home_shell.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
+
+  /// SmartGrade is an Android app: the on-device OpenCV engine, the camera
+  /// and the SQLite plugin are Android-only. Overridable in tests.
+  static bool Function() isSupportedPlatform = () => !kIsWeb && Platform.isAndroid;
+
+  static const unsupportedMessage = 'SmartGrade runs on an Android phone.\n\n'
+      'This looks like a Windows/desktop build, where the camera, the on-device '
+      'OpenCV sheet reader and the local database are not available.\n\n'
+      'Run it on your phone instead:\n'
+      '1. Phone: Settings > About phone > tap "Build number" 7 times, then enable USB debugging.\n'
+      '2. Connect the phone with a USB cable and allow debugging.\n'
+      '3. In the mobile folder run:  flutter devices\n'
+      '4. Then:  flutter run -d <your phone id>\n\n'
+      'Or build an APK (flutter build apk --release) and install it on the phone.';
 
   @override
   State<SplashScreen> createState() => _SplashScreenState();
@@ -25,6 +42,10 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
 
   Future<void> _init() async {
     final started = DateTime.now();
+    if (!SplashScreen.isSupportedPlatform()) {
+      setState(() => _initError = SplashScreen.unsupportedMessage);
+      return;
+    }
     try {
       await services.init(); // local SQLite + settings; Raspberry Pi link starts in background
     } catch (e) {
@@ -71,8 +92,12 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
               else
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 32),
-                  child: Text('Could not open local database:\n$_initError',
-                      textAlign: TextAlign.center, style: const TextStyle(color: Colors.white)),
+                  child: Text(
+                      _initError == SplashScreen.unsupportedMessage
+                          ? _initError!
+                          : 'Could not open local database:\n$_initError',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: Colors.white)),
                 ),
             ]),
           ),

@@ -56,7 +56,7 @@ class _HomeShellState extends State<HomeShell> {
         actions: [
           Padding(
             padding: const EdgeInsets.only(right: 4),
-            child: Center(child: ModeIndicator(compact: MediaQuery.of(context).size.width < 380, dark: true, onTap: _openPi)),
+            child: Center(child: ModeIndicator(compact: MediaQuery.of(context).size.width < 600, dark: true, onTap: _openPi)),
           ),
           IconButton(icon: const Icon(Icons.settings), tooltip: 'Settings', onPressed: () => go(6)),
         ],
