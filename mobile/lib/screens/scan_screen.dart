@@ -9,7 +9,9 @@ import '../models/models.dart';
 import '../services/app_state.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
-import 'result_detail_screen.dart';
+import '../widgets/mode_indicator.dart';
+import 'pi_settings_screen.dart';
+import 'processing_screen.dart';
 
 /// Capture a bubble sheet with the phone camera (or pick from gallery),
 /// upload it to the backend and show the graded result.
@@ -38,10 +40,10 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
 
   File? _captured;
   bool _uploading = false;
-  String _stage = '';
   String? _uploadError;
   StreamSubscription? _hwSub;
   DateTime _lastAuto = DateTime.fromMillisecondsSinceEpoch(0);
+  String _source = 'manual'; // manual | auto | gallery
 
   @override
   void initState() {
@@ -49,15 +51,15 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _loadLists();
     _initCamera();
-    _hwSub = services.hardware.events.listen(_onHardwareEvent);
-    services.hardware.addListener(_refresh);
+    _hwSub = services.pi.events.listen(_onHardwareEvent);
+    services.pi.addListener(_refresh);
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _hwSub?.cancel();
-    services.hardware.removeListener(_refresh);
+    services.pi.removeListener(_refresh);
     _cam?.dispose();
     super.dispose();
   }
@@ -124,8 +126,8 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
 
   Future<void> _loadLists() async {
     try {
-      final exams = await services.api.exams();
-      final students = await services.api.students();
+      final exams = await services.repo.exams();
+      final students = await services.repo.students();
       if (!mounted) return;
       setState(() {
         _exams = exams.where((e) => e.hasAnswerKey).toList();
@@ -179,6 +181,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       setState(() {
         _captured = File(x.path);
         _uploadError = null;
+        _source = autoUpload ? 'auto' : 'manual';
       });
       if (autoUpload) _upload();
     } on CameraException catch (e) {
@@ -193,6 +196,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       setState(() {
         _captured = File(x.path);
         _uploadError = null;
+        _source = 'gallery';
       });
     } catch (e) {
       if (mounted) showSnack(context, 'Could not open gallery: $e', error: true);
@@ -207,6 +211,8 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     if (_cam == null) _initCamera();
   }
 
+  /// Hands the photo to the on-device pipeline (OMR Processing screen).
+  /// Independent of the Raspberry Pi: a disconnect during processing has no effect.
   Future<void> _upload() async {
     final img = _captured;
     if (img == null) return;
@@ -214,27 +220,21 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       showSnack(context, 'Select an exam first.', error: true);
       return;
     }
-    setState(() {
-      _uploading = true;
-      _uploadError = null;
-      _stage = 'Uploading image...';
-    });
-    final timer = Timer(const Duration(milliseconds: 1200), () {
-      if (mounted && _uploading) setState(() => _stage = 'Detecting sheet & reading bubbles (OpenCV)...');
-    });
-    try {
-      final result = await services.api.scan(image: img, examId: _exam!.id, studentId: _student?.id);
-      if (!mounted) return;
-      setState(() => _stage = 'Done');
-      await Navigator.push(
-          context, MaterialPageRoute(builder: (_) => ResultDetailScreen(resultId: result.id, initial: result)));
-      if (mounted) _retake();
-    } catch (e) {
-      if (mounted) setState(() => _uploadError = e.toString());
-    } finally {
-      timer.cancel();
-      if (mounted) setState(() => _uploading = false);
-    }
+    setState(() => _uploading = true);
+    // Release the camera while processing to save memory/battery.
+    final cam = _cam;
+    _cam = null;
+    await cam?.dispose();
+    if (!mounted) return;
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ProcessingScreen(image: img, exam: _exam!, studentId: _student?.id, source: _source),
+      ),
+    );
+    if (!mounted) return;
+    setState(() => _uploading = false);
+    _retake();
   }
 
   @override
@@ -261,7 +261,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
         ),
       );
     }
-    final hw = services.hardware;
+    final hw = services.pi;
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
       child: Column(children: [
@@ -298,10 +298,14 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
         ),
         const SizedBox(height: 6),
         Row(children: [
-          _statusChip(hw.connected ? (hw.devicesOnline > 0 ? 'Pi online' : 'Pi offline') : 'Live link off',
-              hw.connected && hw.devicesOnline > 0 ? SGColors.correct : SGColors.unanswered, Icons.memory),
+          Flexible(
+            child: ModeIndicator(
+              compact: hw.connected,
+              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PiSettingsScreen())),
+            ),
+          ),
           const SizedBox(width: 6),
-          if (hw.devicesOnline > 0) ...[
+          if (hw.connected) ...[
             _statusChip(hw.paperPresent ? 'Paper in place' : 'No paper',
                 hw.paperPresent ? SGColors.correct : SGColors.unanswered, Icons.description),
             const SizedBox(width: 6),
@@ -309,7 +313,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                 hw.light == 'LOW_LIGHT' ? SGColors.review : SGColors.correct, Icons.light_mode),
           ],
           const Spacer(),
-          if (services.settings.autoCapture && hw.devicesOnline > 0)
+          if (services.settings.autoCapture && hw.connected)
             const Text('AUTO', style: TextStyle(fontSize: 11, color: SGColors.primary, fontWeight: FontWeight.w700)),
         ]),
       ]),
@@ -377,7 +381,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
               child: Column(mainAxisSize: MainAxisSize.min, children: [
                 const CircularProgressIndicator(color: SGColors.secondary),
                 const SizedBox(height: 12),
-                Text(_stage, style: const TextStyle(color: Colors.white)),
+                const Text('Processing on this phone...', style: TextStyle(color: Colors.white)),
               ]),
             ),
           ),

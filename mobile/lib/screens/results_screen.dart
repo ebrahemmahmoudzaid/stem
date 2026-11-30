@@ -29,8 +29,8 @@ class _ResultsScreenState extends State<ResultsScreen> {
   Future<void> _load() async {
     setState(() => _loading = true);
     try {
-      final exams = await services.api.exams();
-      final r = await services.api.results(examId: _examFilter);
+      final exams = await services.repo.exams();
+      final r = await services.repo.results(examId: _examFilter);
       if (mounted) {
         setState(() {
           _exams = exams;
@@ -72,7 +72,7 @@ class _ResultsScreenState extends State<ResultsScreen> {
   Widget _body() {
     if (_loading && _results.isEmpty) return const Center(child: CircularProgressIndicator());
     if (_error != null) return ErrorView(message: _error!, onRetry: _load);
-    if (_results.isEmpty) return const EmptyView(icon: Icons.insights_outlined, message: 'No results yet.');
+    if (_results.isEmpty) return const EmptyView(icon: Icons.history, message: 'No scans yet.\nGraded sheets are saved on this phone.');
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView.separated(
@@ -114,6 +114,9 @@ class _ResultsScreenState extends State<ResultsScreen> {
                 _mini(Icons.remove_circle_outline, r.unanswered, SGColors.unanswered),
                 _mini(Icons.help, r.review, SGColors.review),
                 const Spacer(),
+                Icon(r.source == 'auto' ? Icons.sensors : (r.source == 'gallery' ? Icons.photo_library_outlined : Icons.photo_camera_outlined),
+                    size: 14, color: Colors.black38),
+                const SizedBox(width: 4),
                 Text(_fmt(r.createdAt), style: const TextStyle(fontSize: 11, color: Colors.black45)),
               ]),
             ]),

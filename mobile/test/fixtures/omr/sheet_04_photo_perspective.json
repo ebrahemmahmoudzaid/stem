@@ -1,0 +1,326 @@
+{
+ "questions": [
+  {
+   "question_number": 1,
+   "selected": "A",
+   "status": "answered",
+   "confidence": 1.0,
+   "fill_ratios": [
+    1.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "marked": [
+    "A"
+   ]
+  },
+  {
+   "question_number": 2,
+   "selected": "C",
+   "status": "answered",
+   "confidence": 1.0,
+   "fill_ratios": [
+    0.0,
+    0.0,
+    1.0,
+    0.0
+   ],
+   "marked": [
+    "C"
+   ]
+  },
+  {
+   "question_number": 3,
+   "selected": "C",
+   "status": "answered",
+   "confidence": 1.0,
+   "fill_ratios": [
+    0.0,
+    0.0,
+    1.0,
+    0.0
+   ],
+   "marked": [
+    "C"
+   ]
+  },
+  {
+   "question_number": 4,
+   "selected": "D",
+   "status": "answered",
+   "confidence": 1.0,
+   "fill_ratios": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "marked": [
+    "D"
+   ]
+  },
+  {
+   "question_number": 5,
+   "selected": "A",
+   "status": "answered",
+   "confidence": 1.0,
+   "fill_ratios": [
+    1.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "marked": [
+    "A"
+   ]
+  },
+  {
+   "question_number": 6,
+   "selected": "B",
+   "status": "answered",
+   "confidence": 1.0,
+   "fill_ratios": [
+    0.0,
+    1.0,
+    0.0,
+    0.0
+   ],
+   "marked": [
+    "B"
+   ]
+  },
+  {
+   "question_number": 7,
+   "selected": "D",
+   "status": "answered",
+   "confidence": 1.0,
+   "fill_ratios": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "marked": [
+    "D"
+   ]
+  },
+  {
+   "question_number": 8,
+   "selected": "D",
+   "status": "answered",
+   "confidence": 1.0,
+   "fill_ratios": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "marked": [
+    "D"
+   ]
+  },
+  {
+   "question_number": 9,
+   "selected": "A",
+   "status": "answered",
+   "confidence": 1.0,
+   "fill_ratios": [
+    1.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "marked": [
+    "A"
+   ]
+  },
+  {
+   "question_number": 10,
+   "selected": "B",
+   "status": "answered",
+   "confidence": 1.0,
+   "fill_ratios": [
+    0.0,
+    1.0,
+    0.0,
+    0.0
+   ],
+   "marked": [
+    "B"
+   ]
+  },
+  {
+   "question_number": 11,
+   "selected": "C",
+   "status": "answered",
+   "confidence": 1.0,
+   "fill_ratios": [
+    0.0,
+    0.0,
+    1.0,
+    0.0
+   ],
+   "marked": [
+    "C"
+   ]
+  },
+  {
+   "question_number": 12,
+   "selected": "A",
+   "status": "answered",
+   "confidence": 1.0,
+   "fill_ratios": [
+    1.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "marked": [
+    "A"
+   ]
+  },
+  {
+   "question_number": 13,
+   "selected": "A",
+   "status": "answered",
+   "confidence": 1.0,
+   "fill_ratios": [
+    1.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "marked": [
+    "A"
+   ]
+  },
+  {
+   "question_number": 14,
+   "selected": "B",
+   "status": "answered",
+   "confidence": 1.0,
+   "fill_ratios": [
+    0.0,
+    1.0,
+    0.0,
+    0.0
+   ],
+   "marked": [
+    "B"
+   ]
+  },
+  {
+   "question_number": 15,
+   "selected": "C",
+   "status": "answered",
+   "confidence": 1.0,
+   "fill_ratios": [
+    0.0,
+    0.0,
+    1.0,
+    0.0
+   ],
+   "marked": [
+    "C"
+   ]
+  },
+  {
+   "question_number": 16,
+   "selected": "D",
+   "status": "answered",
+   "confidence": 1.0,
+   "fill_ratios": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "marked": [
+    "D"
+   ]
+  },
+  {
+   "question_number": 17,
+   "selected": "B",
+   "status": "answered",
+   "confidence": 1.0,
+   "fill_ratios": [
+    0.0,
+    1.0,
+    0.0,
+    0.0
+   ],
+   "marked": [
+    "B"
+   ]
+  },
+  {
+   "question_number": 18,
+   "selected": null,
+   "status": "blank",
+   "confidence": 1.0,
+   "fill_ratios": [
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "marked": []
+  },
+  {
+   "question_number": 19,
+   "selected": "D",
+   "status": "answered",
+   "confidence": 1.0,
+   "fill_ratios": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "marked": [
+    "D"
+   ]
+  },
+  {
+   "question_number": 20,
+   "selected": "C",
+   "status": "answered",
+   "confidence": 1.0,
+   "fill_ratios": [
+    0.0,
+    0.0,
+    1.0,
+    0.0
+   ],
+   "marked": [
+    "C"
+   ]
+  }
+ ],
+ "student_id": {
+  "value": "202401",
+  "confident": true,
+  "digits": [
+   2,
+   0,
+   2,
+   4,
+   0,
+   1
+  ]
+ },
+ "exam_id": {
+  "value": "001",
+  "confident": true,
+  "digits": [
+   0,
+   0,
+   1
+  ]
+ },
+ "classifier": "fill_ratio_v1",
+ "warnings": [],
+ "elapsed_ms": 43
+}

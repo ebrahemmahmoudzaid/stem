@@ -4,6 +4,7 @@ import '../models/models.dart';
 import '../services/app_state.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/mode_indicator.dart';
 import 'result_detail_screen.dart';
 
 class DashboardScreen extends StatefulWidget {
@@ -32,8 +33,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
       _error = null;
     });
     try {
-      final s = await services.api.stats();
-      final r = await services.api.results();
+      final s = await services.repo.stats();
+      final r = await services.repo.results();
       if (!mounted) return;
       setState(() {
         _stats = s;
@@ -75,6 +76,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
             ]),
           ),
+          const SizedBox(height: 12),
+          const ModeBanner(),
+          if (s.pendingReview > 0) ...[
+            const SizedBox(height: 12),
+            SGCard(
+              color: SGColors.tint(SGColors.review, 0.1),
+              onTap: () => widget.onNavigate(5),
+              child: Row(children: [
+                const Icon(Icons.rate_review, color: SGColors.review),
+                const SizedBox(width: 10),
+                Expanded(child: Text('${s.pendingReview} sheet(s) need manual review')),
+                const Icon(Icons.chevron_right),
+              ]),
+            ),
+          ],
           const SizedBox(height: 16),
           GridView.count(
             crossAxisCount: MediaQuery.of(context).size.width > 600 ? 4 : 2,
@@ -104,7 +120,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             Text('Recent results',
                 style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
             const Spacer(),
-            TextButton(onPressed: () => widget.onNavigate(4), child: const Text('See all')),
+            TextButton(onPressed: () => widget.onNavigate(4), child: const Text('Scan history')),
           ]),
           if (_recent.isEmpty)
             const Padding(

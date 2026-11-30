@@ -37,7 +37,7 @@ class _StudentsScreenState extends State<StudentsScreen> {
   Future<void> _load() async {
     setState(() => _loading = true);
     try {
-      final s = await services.api.students(search: _search.text.trim());
+      final s = await services.repo.students(search: _search.text.trim());
       if (mounted) {
         setState(() {
           _students = s;
@@ -88,9 +88,9 @@ class _StudentsScreenState extends State<StudentsScreen> {
               if (!formKey.currentState!.validate()) return;
               try {
                 if (s == null) {
-                  await services.api.createStudent(code.text.trim(), name.text.trim());
+                  await services.repo.createStudent(code.text.trim(), name.text.trim());
                 } else {
-                  await services.api.updateStudent(s.id, code.text.trim(), name.text.trim());
+                  await services.repo.updateStudent(s.id, code.text.trim(), name.text.trim());
                 }
                 if (c.mounted) Navigator.pop(c, true);
               } catch (e) {
@@ -111,7 +111,7 @@ class _StudentsScreenState extends State<StudentsScreen> {
   Future<void> _delete(Student s) async {
     if (!await confirmDialog(context, 'Delete student?', 'Delete ${s.fullName} and all their results?')) return;
     try {
-      await services.api.deleteStudent(s.id);
+      await services.repo.deleteStudent(s.id);
       _load();
     } catch (e) {
       if (mounted) showSnack(context, e.toString(), error: true);

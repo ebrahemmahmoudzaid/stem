@@ -3,12 +3,14 @@
 * HC-SR04 ultrasonic -> PAPER_DETECTED / PAPER_REMOVED
 * LDR (MCP3008 ADC or digital LM393 module) -> LIGHT_STATUS
 * LED on when light is insufficient (or forced by the app)
-* Sends events to the backend over WebSocket (HTTP fallback)
+* Runs a WebSocket server; the SmartGrade phone app connects to it directly
+  (the Pi is an OPTIONAL accessory - the app works fully without it)
+* Optional: also forwards events to the FastAPI server (--backend host:port)
 
 GPIO libraries are imported ONLY inside the driver classes, so this file can
 be imported (and its logic unit-tested) on Windows. Run on the Pi:
 
-    SMARTGRADE_SERVER=192.168.1.10:8000 python3 raspberry_controller.py
+    python3 raspberry_controller.py              # then enter <pi-ip>:8765 in the app
     python3 raspberry_controller.py --dry-run   # print events, do not send
 """
 from __future__ import annotations
@@ -17,9 +19,10 @@ import argparse
 import signal
 import sys
 import time
+from collections import deque
 
 import config as C
-from smartgrade_events import ControllerLogic, Transport, make_event
+from smartgrade_events import ControllerLogic, EventServer, Transport, local_ips
 
 
 class GPIODrivers:
@@ -91,16 +94,19 @@ class GPIODrivers:
             pass
 
 
-def run(dry_run: bool = False):
+def run(dry_run: bool = False, backend: str = ""):
     hw = GPIODrivers()
     logic = ControllerLogic(C.DEVICE_ID, C.PAPER_DISTANCE_CM, C.PAPER_HYSTERESIS_CM,
                             C.DEBOUNCE_SAMPLES, C.LOW_LIGHT_THRESHOLD, C.LIGHT_HYSTERESIS)
-    pending = []
+    pending = deque()          # commands from the app (filled by the server thread)
+    server = None
     transport = None
 
     def publish(events):
         for ev in events:
             print("[event]", ev)
+            if server:
+                server.broadcast(ev)
             if transport:
                 transport.send(ev)
 
@@ -109,26 +115,38 @@ def run(dry_run: bool = False):
         pending.append(cmd)
 
     if not dry_run:
-        transport = Transport(C.WS_URL, C.HTTP_EVENT_URL, on_command, C.RECONNECT_S)
+        # Primary link: the phone app connects to this server.
+        server = EventServer(C.PI_WS_HOST, C.PI_WS_PORT, on_command, snapshot=logic.snapshot).start()
+        for ip in local_ips():
+            print(f"    -> in the SmartGrade app enter:  {ip}:{server.port}")
+        # Optional: forward to the FastAPI server as well (future sync).
+        if backend:
+            transport = Transport(f"ws://{backend}/ws/hardware?role=device&device_id={C.DEVICE_ID}",
+                                  f"http://{backend}/api/hardware/events", on_command, C.RECONNECT_S)
     stop = {"flag": False}
     signal.signal(signal.SIGINT, lambda *_: stop.update(flag=True))
     signal.signal(signal.SIGTERM, lambda *_: stop.update(flag=True))
     last_hb = 0.0
-    print(f"SmartGrade controller {C.DEVICE_ID} -> {C.SMARTGRADE_SERVER} (light mode: {C.LIGHT_SENSOR_MODE})")
+    print(f"SmartGrade controller {C.DEVICE_ID} (light mode: {C.LIGHT_SENSOR_MODE})")
     try:
         while not stop["flag"]:
             while pending:
-                publish(logic.apply_command(pending.pop(0)))
+                publish(logic.apply_command(pending.popleft()))
             publish(logic.update_distance(hw.median_distance()))
             publish(logic.update_light(hw.light_level()))
             hw.set_led(logic.led_on)
             if time.monotonic() - last_hb > C.HEARTBEAT_S:
-                publish([make_event("HEARTBEAT", C.DEVICE_ID, paper_present=logic.paper_present,
-                                    led=logic.led_on)])
+                hb = logic.heartbeat()
+                if server:
+                    server.broadcast(hb)   # heartbeats are not printed (noise)
+                if transport:
+                    transport.send(hb)
                 last_hb = time.monotonic()
             time.sleep(C.LOOP_INTERVAL_S)
     finally:
         hw.cleanup()
+        if server:
+            server.stop()
         if transport:
             transport.close()
         print("controller stopped")
@@ -136,10 +154,12 @@ def run(dry_run: bool = False):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--dry-run", action="store_true", help="print events only")
+    ap.add_argument("--dry-run", action="store_true", help="print events only (no server)")
+    ap.add_argument("--backend", default=C.SMARTGRADE_SERVER,
+                    help="OPTIONAL host:port of the FastAPI server to also forward events to")
     args = ap.parse_args()
     try:
-        run(args.dry_run)
+        run(args.dry_run, args.backend)
     except RuntimeError as exc:
         print(exc)
         sys.exit(1)

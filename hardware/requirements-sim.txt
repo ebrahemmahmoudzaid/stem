@@ -1,2 +1,3 @@
-# Simulator on Windows (no GPIO needed)
-websocket-client>=1.7
+# Simulator on Windows/macOS/Linux (no GPIO needed)
+websockets>=12.0
+websocket-client>=1.7     # only for the optional --backend forwarding

@@ -27,7 +27,7 @@ class _ExamsScreenState extends State<ExamsScreen> {
   Future<void> _load() async {
     setState(() => _loading = true);
     try {
-      final e = await services.api.exams();
+      final e = await services.repo.exams();
       if (mounted) {
         setState(() {
           _exams = e;
@@ -61,7 +61,7 @@ class _ExamsScreenState extends State<ExamsScreen> {
   Future<void> _delete(Exam e) async {
     if (!await confirmDialog(context, 'Delete exam?', 'Delete "${e.title}", its answer key and all results?')) return;
     try {
-      await services.api.deleteExam(e.id);
+      await services.repo.deleteExam(e.id);
       _load();
     } catch (err) {
       if (mounted) showSnack(context, err.toString(), error: true);
@@ -164,7 +164,7 @@ class _ExamFormState extends State<ExamForm> {
     if (!_key.currentState!.validate()) return;
     setState(() => _saving = true);
     try {
-      final exam = await services.api.saveExam(id: widget.exam?.id, body: {
+      final exam = await services.repo.saveExam(id: widget.exam?.id, body: {
         'title': _title.text.trim(),
         'subject': _subject.text.trim(),
         'description': _desc.text.trim(),

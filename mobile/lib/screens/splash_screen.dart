@@ -13,6 +13,7 @@ class SplashScreen extends StatefulWidget {
 }
 
 class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderStateMixin {
+  String? _initError;
   late final AnimationController _anim = AnimationController(vsync: this, duration: const Duration(milliseconds: 900))
     ..forward();
 
@@ -24,8 +25,13 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
 
   Future<void> _init() async {
     final started = DateTime.now();
-    await services.settings.load();
-    services.hardware.connect(); // fire and forget; reconnects automatically
+    try {
+      await services.init(); // local SQLite + settings; Raspberry Pi link starts in background
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _initError = e.toString());
+      return;
+    }
     final wait = const Duration(milliseconds: 1600) - DateTime.now().difference(started);
     if (wait > Duration.zero) await Future.delayed(wait);
     if (!mounted) return;
@@ -56,11 +62,18 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
               const Text('Smart Examination. Accurate Results.',
                   style: TextStyle(color: SGColors.secondary, fontSize: 15, fontStyle: FontStyle.italic)),
               const SizedBox(height: 40),
-              const SizedBox(
-                width: 140,
-                child:
-                    LinearProgressIndicator(color: SGColors.secondary, backgroundColor: Colors.white24, minHeight: 4),
-              ),
+              if (_initError == null)
+                const SizedBox(
+                  width: 140,
+                  child:
+                      LinearProgressIndicator(color: SGColors.secondary, backgroundColor: Colors.white24, minHeight: 4),
+                )
+              else
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 32),
+                  child: Text('Could not open local database:\n$_initError',
+                      textAlign: TextAlign.center, style: const TextStyle(color: Colors.white)),
+                ),
             ]),
           ),
         ),

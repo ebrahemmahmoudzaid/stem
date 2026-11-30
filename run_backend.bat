@@ -1,5 +1,6 @@
 @echo off
-REM Starts the SmartGrade API on all interfaces (0.0.0.0:8000) so the phone can reach it over Wi-Fi.
+REM OPTIONAL: starts the SmartGrade FastAPI server (future sync/backup/admin).
+REM The Android app does NOT need it - grading runs fully on the phone.
 cd /d "%~dp0"
 if exist .venv\Scripts\activate.bat call .venv\Scripts\activate.bat
 python scripts\show_ip.py

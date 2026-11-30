@@ -1,5 +1,6 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../models/models.dart';
 import '../services/app_state.dart';
@@ -8,9 +9,10 @@ import '../widgets/common.dart';
 
 /// Results summary + detailed per-question answer review.
 class ResultDetailScreen extends StatefulWidget {
-  const ResultDetailScreen({super.key, required this.resultId, this.initial});
+  const ResultDetailScreen({super.key, required this.resultId, this.initial, this.initialFilter = 'all'});
   final int resultId;
   final SubmissionResult? initial;
+  final String initialFilter;
 
   @override
   State<ResultDetailScreen> createState() => _ResultDetailScreenState();
@@ -19,7 +21,7 @@ class ResultDetailScreen extends StatefulWidget {
 class _ResultDetailScreenState extends State<ResultDetailScreen> {
   SubmissionResult? _r;
   String? _error;
-  String _filter = 'all';
+  late String _filter = widget.initialFilter;
 
   @override
   void initState() {
@@ -30,18 +32,29 @@ class _ResultDetailScreenState extends State<ResultDetailScreen> {
 
   Future<void> _load() async {
     try {
-      final r = await services.api.result(widget.resultId);
+      final r = await services.repo.result(widget.resultId);
       if (mounted) setState(() => _r = r);
     } catch (e) {
       if (mounted) setState(() => _error = e.toString());
     }
   }
 
-  Future<void> _openPdf() async {
-    final uri = services.api.reportPdfUri(widget.resultId);
-    if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
-      if (mounted) showSnack(context, 'Could not open $uri', error: true);
+  void _showImage(String path, String title) {
+    final f = File(path);
+    if (path.isEmpty || !f.existsSync()) {
+      showSnack(context, 'Image not available on this device', error: true);
+      return;
     }
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => Scaffold(
+          appBar: AppBar(title: Text(title)),
+          backgroundColor: Colors.black,
+          body: InteractiveViewer(maxScale: 6, child: Center(child: Image.file(f))),
+        ),
+      ),
+    );
   }
 
   /// Bottom sheet where the teacher records what is really on the paper.
@@ -94,7 +107,7 @@ class _ResultDetailScreenState extends State<ResultDetailScreen> {
     );
     if (picked == null || !mounted) return;
     try {
-      final updated = await services.api.overrideAnswer(r.id, a.questionNumber, picked.isEmpty ? null : picked);
+      final updated = await services.repo.overrideAnswer(r.id, a.questionNumber, picked.isEmpty ? null : picked);
       if (!mounted) return;
       setState(() => _r = updated);
       showSnack(
@@ -110,7 +123,7 @@ class _ResultDetailScreenState extends State<ResultDetailScreen> {
   Future<void> _delete() async {
     if (!await confirmDialog(context, 'Delete result?', 'This submission will be permanently removed.')) return;
     try {
-      await services.api.deleteResult(widget.resultId);
+      await services.repo.deleteResult(widget.resultId);
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
       if (mounted) showSnack(context, e.toString(), error: true);
@@ -122,7 +135,18 @@ class _ResultDetailScreenState extends State<ResultDetailScreen> {
     final r = _r;
     return Scaffold(
       appBar: AppBar(title: const Text('Result'), actions: [
-        IconButton(icon: const Icon(Icons.picture_as_pdf), tooltip: 'PDF report', onPressed: _openPdf),
+        if (_r != null)
+          PopupMenuButton<String>(
+            icon: const Icon(Icons.image_outlined),
+            tooltip: 'Sheet images',
+            onSelected: (v) => v == 'orig'
+                ? _showImage(_r!.imagePath, 'Captured sheet')
+                : _showImage(_r!.previewPath ?? '', 'Rectified sheet (OMR view)'),
+            itemBuilder: (_) => [
+              const PopupMenuItem(value: 'orig', child: Text('Captured photo')),
+              if (_r!.previewPath != null) const PopupMenuItem(value: 'rect', child: Text('Rectified sheet (OMR view)')),
+            ],
+          ),
         IconButton(icon: const Icon(Icons.delete_outline), tooltip: 'Delete', onPressed: _delete),
       ]),
       body: r == null

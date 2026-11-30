@@ -1,4 +1,5 @@
-"""Hardware event logic, simulator and WebSocket hub (simulated - no real GPIO)."""
+"""Hardware event logic, the Pi's WebSocket server, simulator and the
+(optional) backend hub. Simulated only - no real GPIO."""
 import importlib
 
 import pytest
@@ -43,7 +44,7 @@ def test_light_led_logic():
 
 def test_simulator_offline_sequence():
     from sensor_simulator import Simulator
-    sim = Simulator("unused", send=False)
+    sim = Simulator(serve=False, log=lambda *_: None)
     sim.tick(1)
     sim.low_light(); sim.place_paper(); sim.remove_paper(); sim.normal_light()
     names = [(e["event"], e.get("status")) for e in sim.sent]
@@ -77,3 +78,79 @@ def test_http_event_fallback(client):
     r = client.post("/api/hardware/events", json={"event": "PAPER_REMOVED", "device_id": "PI_HTTP"})
     assert r.status_code == 200 and r.json()["event"] == "PAPER_REMOVED"
     assert client.post("/api/hardware/events", json={"event": "LIGHT_STATUS", "status": "x"}).status_code == 422
+
+
+# ---------------------------------------------------------------------------
+# v2: the phone app connects DIRECTLY to the Pi's WebSocket server
+# ---------------------------------------------------------------------------
+def _app_client(port):
+    from websockets.sync.client import connect
+    return connect(f"ws://127.0.0.1:{port}/?role=app", open_timeout=5)
+
+
+def _recv(ws, timeout=3):
+    import json
+    return json.loads(ws.recv(timeout=timeout))
+
+
+def test_pi_server_app_receives_events_and_sends_commands():
+    from sensor_simulator import Simulator
+    sim = Simulator(port=0, host="127.0.0.1", log=lambda *_: None)
+    try:
+        with _app_client(sim.port) as app:
+            hb = _recv(app)  # snapshot on connect
+            assert hb["event"] == "HEARTBEAT" and hb["device_id"] == "SMARTGRADE_SIM_01"
+            sim.tick(1)
+            assert _recv(app)["event"] == "LIGHT_STATUS"
+            sim.place_paper()
+            ev = _recv(app)
+            assert ev["event"] == "PAPER_DETECTED" and "timestamp" in ev
+            sim.low_light()
+            ev = _recv(app)
+            assert ev["status"] == "LOW_LIGHT" and ev["led"] is True and sim.sensors.led
+            # app -> Pi commands
+            import json, time
+            app.send(json.dumps({"command": "PING"}))
+            ev = _recv(app)
+            assert ev["event"] == "HEARTBEAT" and ev["paper_present"] is True and ev["light"] == "LOW_LIGHT"
+            app.send(json.dumps({"command": "LED_OFF"}))
+            ev = _recv(app)
+            assert ev["led"] is False and ev["led_mode"] == "OFF"
+            app.send(json.dumps({"command": "REBOOT"}))
+            assert _recv(app)["event"] == "ERROR"
+            app.send("not json")
+            assert _recv(app)["event"] == "ERROR"
+            assert sim.server.client_count == 1
+    finally:
+        sim.close()
+
+
+def test_pi_power_off_closes_app_connection():
+    from websockets.exceptions import ConnectionClosed
+    from sensor_simulator import Simulator
+    sim = Simulator(port=0, host="127.0.0.1", log=lambda *_: None)
+    port = sim.port
+    with _app_client(port) as app:
+        _recv(app)
+        sim.power_off()
+        with pytest.raises((ConnectionClosed, TimeoutError)):
+            for _ in range(5):
+                _recv(app, timeout=2)
+    # Pi is gone: new connections are refused
+    with pytest.raises(Exception):
+        _app_client(port)
+    sim.close()
+
+
+def test_two_apps_receive_same_event():
+    from sensor_simulator import Simulator
+    sim = Simulator(port=0, host="127.0.0.1", log=lambda *_: None)
+    try:
+        with _app_client(sim.port) as a, _app_client(sim.port) as b:
+            _recv(a), _recv(b)            # connect snapshots
+            sim.tick(1)                   # first reading always reports the light level
+            _recv(a), _recv(b)
+            sim.place_paper()
+            assert _recv(a)["event"] == _recv(b)["event"] == "PAPER_DETECTED"
+    finally:
+        sim.close()
