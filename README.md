@@ -65,6 +65,9 @@ run `run_simulator.bat` on the PC and enter `<pc-ip>:8765`.
 the app doesn't need it.
 
 ### Flutter notes
+* **Run it on an Android phone or emulator, not on Windows.** `flutter run` may pick the Windows desktop target
+  if no phone is connected. Use `flutter devices`, then `flutter run -d <phone-id>`. On desktop the app only
+  shows instructions, because the camera, the OpenCV reader and the database plugin are Android-only.
 * Run `flutter pub get` inside `mobile\` after every clone or pull, and run `flutter analyze` from `mobile\`.
   Otherwise every import fails with `uri_does_not_exist`.
 * Release builds use R8. `mobile/android/app/proguard-rules.pro` keeps the OpenCV JNI classes.
