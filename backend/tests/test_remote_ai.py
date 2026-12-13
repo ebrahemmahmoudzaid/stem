@@ -14,6 +14,8 @@ body = {"question": question, "images": [base64.b64encode(b"\xff\xd8\xffmock").d
 
 @pytest.fixture
 def client(monkeypatch):
+    for setting in ("MODEL", "URL", "KEY"):
+        monkeypatch.delenv("SMARTGRADE_GRADE_" + setting, raising=False)
     monkeypatch.setenv("SMARTGRADE_TOKEN", "test-token")
     monkeypatch.setenv("SMARTGRADE_AI_KEY", "fake")
     monkeypatch.setenv("SMARTGRADE_AI_URL", "https://example.invalid/chat/completions")
@@ -58,3 +60,23 @@ def test_bad_provider_response_and_missing_config(client, monkeypatch):
     assert client.post("/grade", json=body).status_code == 502
     monkeypatch.delenv("SMARTGRADE_AI_KEY")
     assert client.post("/grade", json=body).status_code == 503
+
+
+def test_separate_grading_adapter(client, monkeypatch):
+    monkeypatch.setenv("SMARTGRADE_GRADE_MODEL", "school-v1")
+    assert client.post("/grade", json=body).status_code == 503
+    monkeypatch.setenv("SMARTGRADE_GRADE_URL", "https://grades.invalid/v1/chat/completions")
+    monkeypatch.setenv("SMARTGRADE_GRADE_KEY", "grade-key")
+
+    async def post(self, url, *, headers, json):
+        assert url == "https://grades.invalid/v1/chat/completions"
+        assert headers["Authorization"] == "Bearer grade-key"
+        assert json["model"] == "school-v1"
+        return httpx.Response(200, request=httpx.Request("POST", url),
+                              json={"choices": [{"message": {"content": reply}}]})
+
+    reply = json.dumps(dict(transcript="Force", points=[0, 0], explanation="Incorrect", estimated=False))
+    monkeypatch.setattr(httpx.AsyncClient, "post", post)
+    assert client.post("/grade", json=body).json()["model"] == "school-v1"
+    mock_reply(monkeypatch, json.dumps(question))
+    assert client.post("/draft", json=dict(subject="Physics", instructions="Inertia")).status_code == 200

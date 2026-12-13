@@ -149,3 +149,6 @@ Flutter scenarios (`mobile/test/`):
 The Pi Zero W GPIO uses **3.3 V**. The HC-SR04 **Echo pin outputs 5 V and needs a voltage divider**
 (1 kΩ / 2 kΩ) or a level shifter. The Pi has **no analog input**, so an analog LDR needs an **MCP3008**
 (or use a digital LDR module). See `docs/wiring_diagram.md`. All GPIO code lives in `hardware/` only.
+## Handwriting model training
+
+Use the [Colab notebook](training/SmartGrade_Colab.ipynb) and [training guide](training/README.md) to fine-tune and evaluate image transcription and rubric scoring. The optional grading model can be served separately from question generation.
