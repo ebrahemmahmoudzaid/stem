@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:printing/printing.dart';
 import '../services/app_state.dart';
+import '../screens/scan_screen.dart';
 import 'editor.dart';
 import 'layout.dart';
 import 'store.dart';
@@ -129,7 +130,11 @@ class _PapersScreenState extends State<PapersScreen> {
           Expanded(
               child: OutlinedButton.icon(
                   onPressed:
-                      busy ? null : () => run(() => scan(ImageSource.camera)),
+                      busy ? null : () => Navigator.push(context, MaterialPageRoute(
+                        builder: (_) => Scaffold(
+                          appBar: AppBar(title: const Text('Scan integrated pages')),
+                          body: const ScanScreen(integrated: true),
+                        ))),
                   icon: const Icon(Icons.document_scanner),
                   label: const Text('Scan page'))),
           const SizedBox(width: 8),

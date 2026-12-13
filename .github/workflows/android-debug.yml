@@ -24,8 +24,12 @@ jobs:
         with:
           channel: stable
           flutter-version: '3.50.1'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install "websockets>=12"
       - run: flutter pub get
-      - run: flutter test --no-pub
+      - run: SMARTGRADE_PI_PYTHON="$(command -v python)" flutter test --no-pub
       - run: flutter build apk --debug --target-platform android-arm64 --no-pub
       - uses: actions/upload-artifact@v4
         with:

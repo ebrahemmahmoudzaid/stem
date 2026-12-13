@@ -65,3 +65,13 @@ Wiring and the event contract: `../docs/wiring_diagram.md` and `../docs/hardware
 4. Tune `PAPER_DISTANCE_CM` and `LOW_LIGHT_THRESHOLD` in `config.py` (or with environment variables).
 5. Run without `--dry-run`, enter `<pi-ip>:8765` in the app, and check that the indicator shows *Raspberry Pi Connected*.
 6. Unplug the Pi while the app is open. The indicator should change to *Raspberry Pi Disconnected* and scanning should keep working.
+
+## Integrated QR exams
+
+Open **Dashboard → Integrated exams → Scan page**. Enable the Pi connection and auto-capture in settings. Wait until the camera is ready, then insert a page. Keep all four corners visible and the page still during the 700 ms settling delay. Remove each page before inserting the next. If the page is already in place when the phone reconnects, capture manually or remove and reinsert it. A heartbeat restores sensor status without triggering a capture.
+
+The Pi sends paper and light events and accepts LED commands. Android reads each QR code and grades bubbles. Written responses use the phone's separate remote AI connection. The optional Pi backend relay is unnecessary for this workflow.
+
+## Controller integration test without GPIO
+
+Install the Python websockets dependency from requirements-sim.txt. From the mobile directory set SMARTGRADE_PI_PYTHON to the absolute path of that Python executable. Run `flutter test test/pi_controller_test.dart`. The test starts the production controller on loopback with an ephemeral port and simulated GPIO readings, checks the Flutter WebSocket client and LED output, and shuts down the controller. Physical sensor behavior and camera focus still require an on-device check.

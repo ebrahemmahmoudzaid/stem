@@ -114,21 +114,21 @@ def run(dry_run: bool = False, backend: str = ""):
         print("[command]", cmd)
         pending.append(cmd)
 
-    if not dry_run:
-        # Primary link: the phone app connects to this server.
-        server = EventServer(C.PI_WS_HOST, C.PI_WS_PORT, on_command, snapshot=logic.snapshot).start()
-        for ip in local_ips():
-            print(f"    -> in the SmartGrade app enter:  {ip}:{server.port}")
-        # Optional: forward to the FastAPI server as well (future sync).
-        if backend:
-            transport = Transport(f"ws://{backend}/ws/hardware?role=device&device_id={C.DEVICE_ID}",
-                                  f"http://{backend}/api/hardware/events", on_command, C.RECONNECT_S)
-    stop = {"flag": False}
-    signal.signal(signal.SIGINT, lambda *_: stop.update(flag=True))
-    signal.signal(signal.SIGTERM, lambda *_: stop.update(flag=True))
-    last_hb = 0.0
-    print(f"SmartGrade controller {C.DEVICE_ID} (light mode: {C.LIGHT_SENSOR_MODE})")
     try:
+        if not dry_run:
+            # Primary link: the phone app connects to this server.
+            server = EventServer(C.PI_WS_HOST, C.PI_WS_PORT, on_command, snapshot=logic.snapshot).start()
+            for ip in local_ips():
+                print(f"    -> in the SmartGrade app enter:  {ip}:{server.port}")
+            # Optional: forward to the FastAPI server as well (future sync).
+            if backend:
+                transport = Transport(f"ws://{backend}/ws/hardware?role=device&device_id={C.DEVICE_ID}",
+                                      f"http://{backend}/api/hardware/events", on_command, C.RECONNECT_S)
+        stop = {"flag": False}
+        signal.signal(signal.SIGINT, lambda *_: stop.update(flag=True))
+        signal.signal(signal.SIGTERM, lambda *_: stop.update(flag=True))
+        last_hb = 0.0
+        print(f"SmartGrade controller {C.DEVICE_ID} (light mode: {C.LIGHT_SENSOR_MODE})")
         while not stop["flag"]:
             while pending:
                 publish(logic.apply_command(pending.popleft()))

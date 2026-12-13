@@ -86,8 +86,10 @@ class PiConnectionManager extends ChangeNotifier {
 
   /// Apply new settings and (re)connect if enabled.
   Future<void> configure(PiConfig config) async {
+    final gen = ++_generation;
     _config = config;
     await _teardown();
+    if (_disposed || gen != _generation) return;
     if (!config.enabled || config.host.trim().isEmpty) {
       _set(PiLinkState.disabled);
       return;
@@ -98,8 +100,9 @@ class PiConnectionManager extends ChangeNotifier {
   /// One connection attempt; on failure schedules a retry. Never throws.
   Future<void> connect() async {
     if (_disposed || !_config.enabled || _config.host.trim().isEmpty) return;
-    await _teardown();
     final gen = ++_generation;
+    await _teardown();
+    if (_disposed || gen != _generation) return;
     connectAttempts++;
     _set(PiLinkState.connecting);
     try {
@@ -191,6 +194,11 @@ class PiConnectionManager extends ChangeNotifier {
   }
 
   Future<void> _teardown() async {
+    paperPresent = false;
+    light = 'UNKNOWN';
+    led = false;
+    deviceId = null;
+    lastEvent = null;
     _retry?.cancel();
     _watchdog?.cancel();
     _ping?.cancel();

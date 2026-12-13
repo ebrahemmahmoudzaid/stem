@@ -14,14 +14,15 @@ import 'pi_settings_screen.dart';
 import 'processing_screen.dart';
 
 /// Capture a bubble sheet with the phone camera (or pick from gallery),
-/// upload it to the backend and show the graded result.
+/// read the sheet locally and queue written responses for remote grading.
 ///
 /// Hardware integration: when the Raspberry Pi reports PAPER_DETECTED and
 /// auto-capture is enabled (and an exam is selected and the camera is
 /// ready) the photo is taken automatically. Otherwise the user is notified
 /// and captures manually. Manual capture always works, even offline.
 class ScanScreen extends StatefulWidget {
-  const ScanScreen({super.key});
+  const ScanScreen({super.key, this.integrated = false});
+  final bool integrated;
 
   @override
   State<ScanScreen> createState() => _ScanScreenState();
@@ -42,14 +43,14 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   bool _uploading = false;
   String? _uploadError;
   StreamSubscription? _hwSub;
-  DateTime _lastAuto = DateTime.fromMillisecondsSinceEpoch(0);
+  Timer? _pendingCapture;
   String _source = 'manual'; // manual | auto | gallery
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _loadLists();
+    if (!widget.integrated) _loadLists();
     _initCamera();
     _hwSub = services.pi.events.listen(_onHardwareEvent);
     services.pi.addListener(_refresh);
@@ -58,6 +59,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _pendingCapture?.cancel();
     _hwSub?.cancel();
     services.pi.removeListener(_refresh);
     _cam?.dispose();
@@ -65,6 +67,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   }
 
   void _refresh() {
+    if (!services.pi.connected || !services.pi.paperPresent) _pendingCapture?.cancel();
     if (mounted) setState(() {});
   }
 
@@ -72,6 +75,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final cam = _cam;
     if (state == AppLifecycleState.inactive || state == AppLifecycleState.paused) {
+      _pendingCapture?.cancel();
       if (cam != null && cam.value.isInitialized) {
         _cam = null;
         cam.dispose();
@@ -83,6 +87,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   }
 
   ResolutionPreset get _preset {
+    if (widget.integrated) return ResolutionPreset.veryHigh;
     switch (services.settings.cameraResolution) {
       case 'medium':
         return ResolutionPreset.medium;
@@ -112,13 +117,14 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       }
       setState(() => _cam = ctrl);
     } on CameraException catch (e) {
+      if (!mounted) return;
       final denied = e.code.contains('AccessDenied') || e.code.contains('Permission');
       setState(() => _camError = denied
           ? 'Camera permission denied. Enable it in Android Settings > Apps > SmartGrade > Permissions, '
               'or pick an image from the gallery.'
           : 'Camera error: ${e.description ?? e.code}');
     } catch (e) {
-      setState(() => _camError = 'Camera error: $e');
+      if (mounted) setState(() => _camError = 'Camera error: $e');
     } finally {
       if (mounted) setState(() => _camInitializing = false);
     }
@@ -144,20 +150,24 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   bool get _cameraReady => _cam != null && _cam!.value.isInitialized && !_cam!.value.isTakingPicture;
 
   void _onHardwareEvent(Map<String, dynamic> ev) {
-    if (!mounted) return;
+    if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
     switch (ev['event']) {
       case 'PAPER_DETECTED':
-        if (_exam == null) {
+        if (!widget.integrated && _exam == null) {
           showSnack(context, 'Paper detected - select an exam first.', color: SGColors.review);
         } else if (_uploading || _captured != null) {
           // busy with a previous sheet
         } else if (!_cameraReady) {
           showSnack(context, 'Paper detected but the camera is not ready.', color: SGColors.review);
-        } else if (services.settings.autoCapture && DateTime.now().difference(_lastAuto) > const Duration(seconds: 3)) {
-          _lastAuto = DateTime.now();
-          showSnack(context, 'Paper detected - capturing automatically...');
-          Future.delayed(const Duration(milliseconds: 700), () {
-            if (mounted && _cameraReady && _captured == null) _capture(autoUpload: true);
+        } else if (services.settings.autoCapture) {
+          _pendingCapture?.cancel();
+          _pendingCapture = Timer(const Duration(milliseconds: 700), () {
+            if (mounted && ModalRoute.of(context)?.isCurrent == true &&
+                WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
+                services.pi.connected && services.pi.paperPresent && services.settings.autoCapture &&
+                !_uploading && _cameraReady && _captured == null) {
+              _capture(autoUpload: true);
+            }
           });
         } else {
           showSnack(context, 'Paper detected - tap the capture button.');
@@ -175,9 +185,11 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _capture({bool autoUpload = false}) async {
-    if (!_cameraReady) return;
+    _pendingCapture?.cancel();
+    if (!_cameraReady || _uploading || _captured != null) return;
     try {
       final x = await _cam!.takePicture();
+      if (!mounted) return;
       setState(() {
         _captured = File(x.path);
         _uploadError = null;
@@ -192,7 +204,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   Future<void> _pickGallery() async {
     try {
       final x = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 95);
-      if (x == null) return;
+      if (x == null || !mounted) return;
       setState(() {
         _captured = File(x.path);
         _uploadError = null;
@@ -215,8 +227,23 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   /// Independent of the Raspberry Pi: a disconnect during processing has no effect.
   Future<void> _upload() async {
     final img = _captured;
-    if (img == null) return;
-    if (_exam == null) {
+    if (img == null || _uploading) return;
+    if (widget.integrated) {
+      setState(() => _uploading = true);
+      try {
+        final copy = await services.papers.scan(img.path);
+        unawaited(services.papers.sync());
+        if (!mounted) return;
+        showSnack(context, '${copy["full_name"]} • ${copy["title"]} • Page ${copy["page"] + 1} saved');
+        _retake();
+      } catch (e) {
+        if (mounted) setState(() => _uploadError = e.toString());
+      } finally {
+        if (mounted) setState(() => _uploading = false);
+      }
+      return;
+    }
+    if (!widget.integrated && _exam == null) {
       showSnack(context, 'Select an exam first.', error: true);
       return;
     }
@@ -265,37 +292,41 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
       child: Column(children: [
-        Row(children: [
-          Expanded(
-            child: DropdownButtonFormField<int>(
-              isExpanded: true,
-              value: _exam?.id,
-              decoration: sgInput('Exam', icon: Icons.assignment),
-              hint: Text(_exams.isEmpty ? 'No exam with answer key' : 'Select exam'),
-              items: [
-                for (final e in _exams)
-                  DropdownMenuItem(
-                      value: e.id, child: Text('${e.title} (${e.totalQuestions}Q)', overflow: TextOverflow.ellipsis)),
-              ],
-              onChanged: _uploading ? null : (id) => setState(() => _exam = _exams.firstWhere((e) => e.id == id)),
+        if (widget.integrated)
+          const Text('Scan the QR code and all four corner squares.')
+        else ...[
+          Row(children: [
+            Expanded(
+              child: DropdownButtonFormField<int>(
+                isExpanded: true,
+                value: _exam?.id,
+                decoration: sgInput('Exam', icon: Icons.assignment),
+                hint: Text(_exams.isEmpty ? 'No exam with answer key' : 'Select exam'),
+                items: [
+                  for (final e in _exams)
+                    DropdownMenuItem(
+                        value: e.id, child: Text('${e.title} (${e.totalQuestions}Q)', overflow: TextOverflow.ellipsis)),
+                ],
+                onChanged: _uploading ? null : (id) => setState(() => _exam = _exams.firstWhere((e) => e.id == id)),
+              ),
             ),
+          ]),
+          const SizedBox(height: 8),
+          DropdownButtonFormField<int>(
+            isExpanded: true,
+            value: _student?.id ?? -1,
+            decoration: sgInput('Student', icon: Icons.person),
+            items: [
+              const DropdownMenuItem(value: -1, child: Text('Read Student ID from sheet')),
+              for (final s in _students)
+                DropdownMenuItem(
+                    value: s.id, child: Text('${s.fullName} (${s.studentCode})', overflow: TextOverflow.ellipsis)),
+            ],
+            onChanged: _uploading
+                ? null
+                : (id) => setState(() => _student = id == -1 ? null : _students.firstWhere((s) => s.id == id)),
           ),
-        ]),
-        const SizedBox(height: 8),
-        DropdownButtonFormField<int>(
-          isExpanded: true,
-          value: _student?.id ?? -1,
-          decoration: sgInput('Student', icon: Icons.person),
-          items: [
-            const DropdownMenuItem(value: -1, child: Text('Read Student ID from sheet')),
-            for (final s in _students)
-              DropdownMenuItem(
-                  value: s.id, child: Text('${s.fullName} (${s.studentCode})', overflow: TextOverflow.ellipsis)),
-          ],
-          onChanged: _uploading
-              ? null
-              : (id) => setState(() => _student = id == -1 ? null : _students.firstWhere((s) => s.id == id)),
-        ),
+        ],
         const SizedBox(height: 6),
         Row(children: [
           Flexible(
@@ -425,9 +456,11 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
               ),
               IconButton.filledTonal(
                 iconSize: 28,
-                tooltip: 'Reload exams & students',
-                onPressed: _uploading ? null : _loadLists,
-                icon: const Icon(Icons.refresh),
+                tooltip: widget.integrated ? 'Raspberry Pi settings' : 'Reload exams & students',
+                onPressed: _uploading ? null : widget.integrated
+                    ? () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PiSettingsScreen()))
+                    : _loadLists,
+                icon: Icon(widget.integrated ? Icons.settings_remote : Icons.refresh),
               ),
             ])
           else
@@ -445,9 +478,9 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                 flex: 2,
                 child: FilledButton.icon(
                   style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
-                  onPressed: _uploading || _exam == null ? null : _upload,
+                  onPressed: _uploading || (!widget.integrated && _exam == null) ? null : _upload,
                   icon: const Icon(Icons.cloud_upload),
-                  label: const Text('Grade sheet'),
+                  label: Text(widget.integrated ? 'Save page' : 'Grade sheet'),
                 ),
               ),
             ]),

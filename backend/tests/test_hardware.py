@@ -154,3 +154,16 @@ def test_two_apps_receive_same_event():
             assert _recv(a)["event"] == _recv(b)["event"] == "PAPER_DETECTED"
     finally:
         sim.close()
+
+
+def test_controller_cleans_up_if_websocket_port_is_busy(monkeypatch):
+    from unittest.mock import Mock
+    import pytest
+    import raspberry_controller as controller
+
+    driver = Mock()
+    monkeypatch.setattr(controller, "GPIODrivers", lambda: driver)
+    monkeypatch.setattr(controller.EventServer, "start", Mock(side_effect=OSError("port busy")))
+    with pytest.raises(OSError, match="port busy"):
+        controller.run()
+    driver.cleanup.assert_called_once_with()
