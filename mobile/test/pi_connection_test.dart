@@ -44,7 +44,9 @@ void main() {
     await pi.configure(cfg(fake.port));
     expect(pi.mode, OperatingMode.piConnected);
     expect(pi.connected, isTrue);
+    await waitFor(() => fake.sockets.isNotEmpty);
     fake.send({'event': 'PAPER_DETECTED', 'distance_cm': 8.0});
+    await waitFor(() => fake.sockets.isNotEmpty);
     fake.send({'event': 'LIGHT_STATUS', 'status': 'LOW_LIGHT', 'led': true});
     await waitFor(() => events.length >= 2);
     expect(events.map((e) => e['event']), ['PAPER_DETECTED', 'LIGHT_STATUS']);
@@ -78,7 +80,7 @@ void main() {
 
   test('Pi powered off (connection refused) -> disconnected without throwing', () async {
     final pi = PiConnectionManager();
-    await pi.configure(cfg(await freePort(), retry: const Duration(seconds: 30)));
+    await pi.configure(cfg(await freePort(), timeout: const Duration(seconds: 5), retry: const Duration(seconds: 30)));
     expect(pi.mode, OperatingMode.piDisconnected);
     expect(pi.lastError, contains('Cannot reach'));
     pi.dispose();
@@ -89,6 +91,7 @@ void main() {
     final port = fake.port;
     final pi = PiConnectionManager();
     await pi.configure(cfg(port));
+    await waitFor(() => fake.sockets.isNotEmpty);
     fake.send({'event': 'PAPER_DETECTED'});
     await waitFor(() => pi.paperPresent);
     await fake.powerOff();

@@ -248,13 +248,15 @@ class OMREngine:
         return out
 
     def _read_question(self, q: int, binary, choices_count: int) -> QuestionReading:
-        res = self._classify(binary, T.question_bubbles(q)[:choices_count])
+        res = self._classify(binary, T.question_bubbles(q))
         ratios = [round(r, 3) for r, _, _ in res]
         labels = [l for _, l, _ in res]
         filled = [i for i, l in enumerate(labels) if l == FILLED]
         partial = [i for i, l in enumerate(labels) if l == PARTIAL]
         marked = [T.CHOICES[i] for i in filled]
 
+        if any(i >= choices_count for i in filled + partial):
+            return QuestionReading(q, None, "needs_review", 0.0, ratios, marked)
         if len(filled) >= 2:
             conf = float(np.mean([res[i][2] for i in filled]))
             return QuestionReading(q, None, "multiple", round(conf, 3), ratios, marked)

@@ -10,6 +10,7 @@ at the jar, or put it at tools/opencv-4.9.0.jar
 import json
 import os
 import shutil
+import sys
 import subprocess
 
 import cv2
@@ -51,7 +52,7 @@ def java_runner(tmp_path_factory):
 
 
 def test_generated_java_template_is_up_to_date():
-    r = subprocess.run(["python3", os.path.join(ROOT, "scripts", "export_template.py"), "--check"],
+    r = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "export_template.py"), "--check"],
                        capture_output=True, text=True)
     assert r.returncode == 0, r.stdout + r.stderr
 

@@ -95,6 +95,14 @@ class LocalRepository {
     return rows.isEmpty ? null : _examFromRow(rows.first);
   }
 
+  Future<void> _ensureUnscored(Transaction tx, int examId) async {
+    final results = await tx.query('submissions', columns: ['id'],
+        where: 'exam_id = ?', whereArgs: [examId], limit: 1);
+    if (results.isNotEmpty) {
+      throw RepoException('This exam has graded sheets. Create a new exam to change its settings or answer key.');
+    }
+  }
+
   Future<Exam> saveExam({int? id, required Map<String, dynamic> body}) async {
     final title = (body['title'] ?? '').toString().trim();
     final total = body['total_questions'] as int?;
@@ -115,6 +123,7 @@ class LocalRepository {
         examId = await txn.insert('exams', {...values, 'created_at': _now()});
       } else {
         examId = id;
+        await _ensureUnscored(txn, examId);
         final n = await txn.update('exams', values, where: 'id = ?', whereArgs: [id]);
         if (n == 0) throw RepoException('Exam not found');
         // drop key entries that no longer fit the exam
@@ -156,6 +165,7 @@ class LocalRepository {
     if (missing.isNotEmpty && errors.isEmpty) errors.add('Missing answers for questions: ${missing.take(20).join(', ')}');
     if (errors.isNotEmpty) throw RepoException(errors.join('\n'));
     await db.transaction((txn) async {
+      await _ensureUnscored(txn, examId);
       await txn.delete('answer_keys', where: 'exam_id = ?', whereArgs: [examId]);
       final b = txn.batch();
       clean.forEach((q, a) => b.insert('answer_keys', {'exam_id': examId, 'question_number': q, 'correct_answer': a}));

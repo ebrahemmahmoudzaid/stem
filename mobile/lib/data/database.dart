@@ -4,7 +4,21 @@ import 'package:sqflite/sqflite.dart';
 /// On-device SQLite database (offline-first). All SmartGrade data lives here.
 class LocalDatabase {
   static const fileName = 'smartgrade.db';
-  static const version = 1;
+  static const version = 2;
+
+  static const integrated = [
+    'CREATE TABLE bank(id INTEGER PRIMARY KEY, subject TEXT NOT NULL, question TEXT NOT NULL)',
+    'CREATE TABLE papers(id INTEGER PRIMARY KEY, title TEXT NOT NULL, subject TEXT NOT NULL, questions TEXT NOT NULL, layout TEXT NOT NULL)',
+    '''CREATE TABLE copies(token TEXT PRIMARY KEY, paper INTEGER REFERENCES papers(id),
+       student INTEGER REFERENCES students(id) ON DELETE CASCADE, page INTEGER, scanned INTEGER DEFAULT 0,
+       UNIQUE(paper,student,page))''',
+    '''CREATE TABLE responses(token TEXT REFERENCES copies(token) ON DELETE CASCADE,
+       q INTEGER, crop BLOB, mark TEXT, PRIMARY KEY(token,q))''',
+    '''CREATE TABLE grades(paper INTEGER, student INTEGER REFERENCES students(id) ON DELETE CASCADE,
+       q INTEGER, result TEXT, correction REAL, PRIMARY KEY(paper,student,q))''',
+    '''CREATE TABLE corrections(paper INTEGER, student INTEGER REFERENCES students(id) ON DELETE CASCADE,
+       q INTEGER, points REAL, changed TEXT)'''
+  ];
 
   /// [factory] lets tests use sqflite_common_ffi; the app uses the default.
   static Future<Database> open({DatabaseFactory? factory, String? path}) async {
@@ -15,9 +29,14 @@ class LocalDatabase {
       options: OpenDatabaseOptions(
         version: version,
         onConfigure: (db) async => db.execute('PRAGMA foreign_keys = ON'),
+        onUpgrade: (db, old, target) async {
+          if (old < 2) {
+            for (final sql in integrated) { await db.execute(sql); }
+          }
+        },
         onCreate: (db, v) async {
           final b = db.batch();
-          for (final sql in schemaV1) {
+          for (final sql in [...schemaV1, ...integrated]) {
             b.execute(sql);
           }
           await b.commit(noResult: true);

@@ -106,11 +106,11 @@ class ScanPipeline {
     final graded = grade(omrResult.questions.map((q) => q.toExtracted()).toList(), key, exam.totalQuestions);
     final warnings = [...omrResult.warnings];
     if (omrResult.studentId.value != null && omrResult.studentId.value != student.studentCode) {
-      warnings.add('Sheet Student ID ${omrResult.studentId.value} differs from selected student ${student.studentCode}');
+      throw ScanException('Sheet Student ID ${omrResult.studentId.value} differs from selected student ${student.studentCode}', keptImagePath: stored);
     }
     final sheetExam = int.tryParse(omrResult.examId.value ?? '');
     if (sheetExam != null && sheetExam != exam.id) {
-      warnings.add('Sheet Exam ID ${omrResult.examId.value} differs from selected exam ${exam.id}');
+      throw ScanException('Sheet Exam ID ${omrResult.examId.value} differs from selected exam ${exam.id}', keptImagePath: stored);
     }
 
     onStage?.call(ScanStage.storing);

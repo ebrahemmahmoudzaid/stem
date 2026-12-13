@@ -17,6 +17,7 @@ void main() {
     expect(find.text('Raspberry Pi Connected'), findsNWidgets(2));
 
     await tester.runAsync(() async {
+      await waitFor(() => fake!.sockets.isNotEmpty);
       await fake!.powerOff();
       await waitFor(() => !services.pi.connected);
     });

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/models.dart';
+import '../papers/screen.dart';
 import '../services/app_state.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
@@ -72,11 +73,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 style: FilledButton.styleFrom(backgroundColor: SGColors.secondary, foregroundColor: SGColors.primary),
                 onPressed: () => widget.onNavigate(3),
                 icon: const Icon(Icons.document_scanner),
-                label: const Text('Scan'),
+                label: const Text('Sheet'),
               ),
             ]),
           ),
           const SizedBox(height: 12),
+          Card(child: ListTile(
+            leading: const Icon(Icons.assignment_outlined),
+            title: const Text('Integrated exams'),
+            subtitle: const Text('Create, print, scan and grade STEM papers'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PapersScreen())),
+          )),
           const ModeBanner(),
           if (s.pendingReview > 0) ...[
             const SizedBox(height: 12),

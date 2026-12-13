@@ -314,6 +314,8 @@ public final class OmrEngine {
 
     QuestionReading readQuestion(int q, Mat binary, int choicesCount) {
         double[][] bubbles = SheetTemplate.QUESTIONS_MM[q - 1];
+        int allowed = choicesCount;
+        choicesCount = SheetTemplate.MAX_CHOICES;
         double[] ratio = new double[choicesCount];
         String[] label = new String[choicesCount];
         double[] conf = new double[choicesCount];
@@ -331,6 +333,10 @@ public final class OmrEngine {
         List<String> marked = new ArrayList<>();
         for (int i : filled) marked.add(SheetTemplate.CHOICES[i]);
 
+        for (int i = allowed; i < choicesCount; i++) {
+            if (filled.contains(i) || partial.contains(i))
+                return new QuestionReading(q, null, "needs_review", 0, ratios, marked);
+        }
         if (filled.size() >= 2) {
             double s = 0;
             for (int i : filled) s += conf[i];

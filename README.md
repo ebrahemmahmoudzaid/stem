@@ -1,6 +1,12 @@
 # SmartGrade
 
-**AI-powered automated bubble-sheet grading** — *Smart Examination. Accurate Results.*
+**Integrated high school STEM exams**
+
+Open **Dashboard → Integrated exams** to create a paper, print personalized QR pages and review results. Android handles PDF generation, scanning and bubble grading offline. Question generation, rubric drafts and handwritten response grading use a separately deployed remote AI service. Written grading waits for connectivity.
+
+See the [setup, classroom workflow and validation guide](docs/integrated-exams.md) and [sample integrated paper](sample_data/integrated_example.pdf). Real classroom accuracy has yet to be demonstrated.
+
+## Original bubble-sheet workflow
 
 SmartGrade v2 is **mobile-first and offline-first**. The Android app is the whole system: it
 photographs the sheet, reads it with **OpenCV on the phone**, grades it, stores everything in

@@ -48,6 +48,22 @@ void main() {
 
   File sheet(String name) => File('../sample_data/answer_sheets/$name');
 
+  test('Conflicting student IDs cannot create a grade', () async {
+    final other = await repo.createStudent('555555','Different student');
+    await expectLater(pipelineWith(FixtureOmr(next: 'sheet_01_perfect')).run(
+      image: sheet('sheet_01_perfect.jpg'), exam: exam, studentId: other.id),
+      throwsA(isA<ScanException>()));
+    expect(await repo.results(),isEmpty);
+  });
+
+  test('Changing a graded key requires a new exam', () async {
+    await pipelineWith(FixtureOmr(next:'sheet_01_perfect')).run(
+      image: sheet('sheet_01_perfect.jpg'), exam: exam, studentId: sara.id);
+    final original = await repo.answerKey(exam.id);
+    await expectLater(repo.saveAnswerKey(exam.id,{...original,1:'D'}),throwsA(isA<RepoException>()));
+    expect(await repo.answerKey(exam.id),original);
+  });
+
   test('SCENARIOS 3, 7, 8, 10: offline end-to-end on all sample sheets (no internet, no backend)', () async {
     final expected = (sample['expected_results'] as Map).cast<String, dynamic>();
     await HttpOverrides.runZoned(() async {
@@ -65,7 +81,7 @@ void main() {
             reason: name);
         expect(stages.last, ScanStage.done);
         expect(File(r.imagePath).existsSync(), isTrue, reason: 'image stored on device');
-        expect(r.imagePath, startsWith('${tmp.path}/scans/'));
+        expect(r.imagePath, startsWith('${tmp.path}${Platform.pathSeparator}scans${Platform.pathSeparator}'));
       }
       // SCENARIO 10 detail: multiple + partial marks flagged, never invented
       final multi = (await repo.results()).firstWhere((s) => s.review == 3);
@@ -154,6 +170,7 @@ void main() {
       if (e['event'] == 'PAPER_DETECTED' && !got.isCompleted) got.complete(e);
     });
     await pi.configure(PiConfig(enabled: true, host: '127.0.0.1', port: fake.port));
+    await waitFor(() => fake.sockets.isNotEmpty);
     fake.send({'event': 'PAPER_DETECTED', 'distance_cm': 7.5});
     expect((await got.future.timeout(const Duration(seconds: 3)))['distance_cm'], 7.5);
     final r = await pipelineWith(FixtureOmr(next: 'sheet_05_upside_down'))

@@ -20,6 +20,7 @@ import java.util.concurrent.Executors
  * is used.
  */
 class MainActivity : FlutterActivity() {
+    private val reader = com.smartgrade.smartgrade.omr.PaperReader()
     private val executor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val openCvReady: Boolean by lazy {
@@ -34,6 +35,21 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
+                "identifyPaper", "readPaper" -> executor.execute {
+                    try {
+                        check(openCvReady) { "OpenCV unavailable" }
+                        val output: Any = if (call.method == "identifyPaper") {
+                            reader.identify(call.argument<String>("path")!!)
+                        } else {
+                            reader.read(call.argument<String>("token")!!,
+                                call.argument<List<Map<String, Any>>>("boxes")!!)
+                        }
+                        mainHandler.post { result.success(output) }
+                    } catch (e: Exception) {
+                        reader.close()
+                        mainHandler.post { result.error("PAPER", e.message, null) }
+                    }
+                }
                 "status" -> executor.execute {
                     val ok = openCvReady
                     val info = mapOf(
@@ -82,6 +98,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        executor.execute { reader.close() }
         executor.shutdown()
         super.onDestroy()
     }
