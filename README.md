@@ -152,7 +152,7 @@ The Pi Zero W GPIO uses **3.3 V**. The HC-SR04 **Echo pin outputs 5 V and needs 
 
 ## Handwriting model training
 
-Use the [Colab notebook](training/SmartGrade_Colab.ipynb) and [training guide](training/README.md) to fine-tune and evaluate image transcription and rubric scoring. The optional grading model can be served separately from question generation.
+Start with [public-data training in Colab](https://colab.research.google.com/github/ebrahemmahmoudzaid/stem/blob/main/training/SmartGrade_Public_Training.ipynb) for English handwriting, essay scores and mathematical answers. Use the [classroom-data notebook](training/SmartGrade_Colab.ipynb) and [training guide](training/README.md) to fine-tune and evaluate image transcription and rubric scoring. The optional grading model can be served separately from question generation.
 
 ## Android debug build
 

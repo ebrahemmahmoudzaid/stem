@@ -1,5 +1,18 @@
 # SmartGrade Colab training
 
+## Train with public datasets
+
+[Open public training in Google Colab](https://colab.research.google.com/github/ebrahemmahmoudzaid/stem/blob/main/training/SmartGrade_Public_Training.ipynb) or [download the notebook](SmartGrade_Public_Training.ipynb) and upload it in Colab.
+
+1. Choose a GPU under Runtime → Change runtime type. Check the original dataset terms, including the noncommercial conditions. Use a fresh runtime.
+2. Run all cells with the default **smoke** profile and **qlora** mode. This checks downloads, processing, training and export on a tiny sample. Discard its weights.
+3. Restart the runtime and choose **pilot** (up to 100 training examples per task) or **extended** (up to 500). Increase TRAIN_N and EVAL_N for a larger experiment. Monitor exclusions and the score distributions. The default uses LoRA on a quantized base model. Choose **full** only on a large-memory bfloat16 GPU to update all model parameters, including the vision encoder.
+4. Compare the baseline and trained metrics, then save the ZIP before disconnecting. A full checkpoint can be too large for browser download. In that case copy the output directory to approved persistent storage. Never commit training examples or private outputs.
+
+The public notebook uses IAM lines, MathWriting, DrawEduMath teacher feedback, ASAP 2 essays and PRM800K math steps. Essay and step scoring use rendered text, while the other tasks use real handwriting. The development metrics cannot establish accuracy for handwritten essays or full exams. This notebook is a research path, independent of the smaller [phone experiments](PHONE_RESULTS.md).
+
+## Train with approved SmartGrade examples
+
 Open [SmartGrade_Colab.ipynb](SmartGrade_Colab.ipynb) in [Google Colab](https://colab.research.google.com/) using File → Upload notebook. Select a GPU runtime and run all cells with DEMO enabled first. This downloads a pretrained model and tests the pipeline on generated printed digits. Discard that demo adapter.
 
 ## Train on handwriting
