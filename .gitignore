@@ -24,3 +24,6 @@ mobile/ios/
 *.iml
 .idea/
 .vscode/
+# Generated experimental weights and private notebook outputs
+training/portable/*.bin
+smartgrade-run/

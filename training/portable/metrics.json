@@ -1,0 +1,56 @@
+{
+  "asap": {
+    "1": {
+      "training": 1174,
+      "validation": 154,
+      "maximum": 3,
+      "correct": 94,
+      "accuracy": 0.6103896103896104,
+      "mae": 0.4155844155844156,
+      "median_baseline_mae": 0.9675324675324676
+    },
+    "2": {
+      "training": 894,
+      "validation": 137,
+      "maximum": 3,
+      "correct": 74,
+      "accuracy": 0.5401459854014599,
+      "mae": 0.4744525547445255,
+      "median_baseline_mae": 0.708029197080292
+    },
+    "5": {
+      "training": 1251,
+      "validation": 176,
+      "maximum": 3,
+      "correct": 143,
+      "accuracy": 0.8125,
+      "mae": 0.19318181818181818,
+      "median_baseline_mae": 0.2159090909090909
+    },
+    "6": {
+      "training": 1217,
+      "validation": 205,
+      "maximum": 3,
+      "correct": 180,
+      "accuracy": 0.8780487804878049,
+      "mae": 0.14146341463414633,
+      "median_baseline_mae": 0.16097560975609757
+    },
+    "10": {
+      "training": 1150,
+      "validation": 168,
+      "maximum": 2,
+      "correct": 120,
+      "accuracy": 0.7142857142857143,
+      "mae": 0.2916666666666667,
+      "median_baseline_mae": 0.5476190476190477
+    }
+  },
+  "emnist": {
+    "training": 112800,
+    "test": 18800,
+    "correct": 15651,
+    "accuracy": 0.8325,
+    "alphabet": "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabdefghnqrt"
+  }
+}
