@@ -19,7 +19,7 @@ android {
         applicationId = "com.smartgrade.smartgrade"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
-        minSdk = maxOf(flutter.minSdkVersion, 23) // camera plugin needs >= 21/23
+        minSdk = maxOf(flutter.minSdkVersion, 24) // flutter_secure_storage v11 and camera require >= 24
         targetSdk = flutter.targetSdkVersion
         // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION
         // is added automatically by Flutter. (https://developer.android.com/studio/build/configure-apk-splits#configure-APK-versions)
@@ -27,6 +27,13 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+    }
+
+    packaging {
+        jniLibs {
+            // Keep native libraries uncompressed for 16 KB page-size alignment on Android 15+.
+            useLegacyPackaging = false
+        }
     }
 
     buildTypes {
@@ -51,6 +58,6 @@ flutter {
 }
 
 dependencies {
-    // Official OpenCV Android SDK (prebuilt native libs) from Maven Central - used by the on-device OMR engine.
-    implementation("org.opencv:opencv:4.10.0")
+    // Official OpenCV Android SDK (prebuilt native libs, 16 KB aligned) from Maven Central.
+    implementation("org.opencv:opencv:4.13.0")
 }

@@ -18,7 +18,7 @@ Nothing to configure. Create an exam, its answer key and students, then scan. Da
 Optional: under **Raspberry Pi** settings, enable the accessory and enter `<pi-ip>:8765`.
 
 ## OpenCV
-The app uses the official OpenCV Android SDK (`org.opencv:opencv:4.10.0`, prebuilt, from Maven Central),
+The app uses the official OpenCV Android SDK (`org.opencv:opencv:4.13.0`, prebuilt, from Maven Central),
 added in `android/app/build.gradle.kts`. The first build downloads it.
 `android/app/proguard-rules.pro` keeps the OpenCV JNI classes in release builds.
 `flutter build apk --split-per-abi` produces smaller per-device APKs.
@@ -37,7 +37,7 @@ If the camera permission was denied permanently, enable it in Android Settings â
 Picking a photo from the gallery works without the camera permission.
 
 ## Compatibility notes
-* `minSdk` is at least 23.
+* `minSdk` is at least 24.
 * The code imports `package:flutter/material.dart`. Flutter â‰¥ 3.47 marks that import as deprecated in favour of
   `package:material_ui`, but it still works, and keeping it lets the app also build on older Flutter versions.
   The lint is silenced in `analysis_options.yaml`.

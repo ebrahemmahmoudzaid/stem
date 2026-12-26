@@ -101,15 +101,21 @@ class PaperStore {
   Future<RowData> scan(String path) async {
     final id =
         await channel.invokeMethod<String>('identifyPaper', {'path': path});
-    final rows = await db.rawQuery(
-        'SELECT c.*,p.layout,p.title,p.questions,s.full_name FROM copies c JOIN papers p ON p.id=c.paper JOIN students s ON s.id=c.student WHERE token=?',
-        [id]);
-    if (rows.isEmpty) {
-      throw StateError('Unknown QR. Use the device that issued this paper.');
-    }
-    final RowData copy = rows.single;
-    if (copy['scanned'] == 1) {
-      throw StateError('This page has already been scanned.');
+    final RowData copy;
+    try {
+      final rows = await db.rawQuery(
+          'SELECT c.*,p.layout,p.title,p.questions,s.full_name FROM copies c JOIN papers p ON p.id=c.paper JOIN students s ON s.id=c.student WHERE token=?',
+          [id]);
+      if (rows.isEmpty) {
+        throw StateError('Unknown QR. Use the device that issued this paper.');
+      }
+      copy = rows.single;
+      if (copy['scanned'] == 1) {
+        throw StateError('This page has already been scanned.');
+      }
+    } catch (_) {
+      await channel.invokeMethod<void>('closePaper').catchError((_) {});
+      rethrow;
     }
     final boxes = jsonDecode(copy['layout'])[copy['page']];
     final data = await channel
@@ -212,8 +218,11 @@ class PaperStore {
           final rubric = q['rubric'] as List;
           if (points.length != rubric.length ||
               result['estimated'] is! bool ||
-              points.indexed
-                  .any((e) => e.$2 < 0 || e.$2 > rubric[e.$1]['points'])) {
+              points.indexed.any((e) =>
+                  e.$2 is! num ||
+                  !(e.$2 as num).isFinite ||
+                  (e.$2 as num) < 0 ||
+                  (e.$2 as num) > rubric[e.$1]['points'])) {
             throw const FormatException('Invalid remote grade');
           }
           result['score'] = points.fold<num>(0, (n, v) => n + v);
@@ -237,6 +246,8 @@ class PaperStore {
               error!.contains('Set up remote')) break;
         }
       }
+    } catch (e) {
+      error = e.toString();
     } finally {
       running = false;
     }

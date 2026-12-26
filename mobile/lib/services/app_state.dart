@@ -22,6 +22,7 @@ class AppServices {
   late LocalRepository repo;
   late ScanPipeline pipeline;
   late PaperStore papers;
+  Timer? _syncTimer;
   bool _ready = false;
 
   Future<void> init() async {
@@ -31,7 +32,10 @@ class AppServices {
     repo = LocalRepository(db);
     papers = PaperStore(db);
     unawaited(papers.sync());
-    Timer.periodic(const Duration(minutes: 1), (_) => papers.sync());
+    _syncTimer?.cancel();
+    _syncTimer = Timer.periodic(const Duration(minutes: 1), (_) {
+      unawaited(papers.sync());
+    });
     pipeline = ScanPipeline(repo: repo, omr: omr, storageDir: getApplicationDocumentsDirectory);
     _ready = true;
     // Optional accessory: never awaited, never blocks the app.

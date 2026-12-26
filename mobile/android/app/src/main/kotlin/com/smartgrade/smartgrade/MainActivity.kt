@@ -4,6 +4,7 @@ import android.os.Handler
 import android.os.Looper
 import com.smartgrade.smartgrade.omr.OmrEngine
 import com.smartgrade.smartgrade.omr.OmrException
+import com.smartgrade.smartgrade.omr.PaperReader
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -12,6 +13,7 @@ import org.opencv.core.Core
 import org.opencv.core.MatOfInt
 import org.opencv.imgcodecs.Imgcodecs
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 
 /**
  * Hosts the on-device OMR engine (OpenCV Android SDK, org.opencv:opencv) and
@@ -20,7 +22,9 @@ import java.util.concurrent.Executors
  * is used.
  */
 class MainActivity : FlutterActivity() {
-    private val reader = com.smartgrade.smartgrade.omr.PaperReader()
+    // Created lazily after OpenCVLoader.initLocal() succeeds so Activity launch
+    // never touches OpenCV JNI before libopencv_java4.so is loaded.
+    private var reader: PaperReader? = null
     private val executor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val openCvReady: Boolean by lazy {
@@ -31,25 +35,73 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private fun getOrCreateReader(): PaperReader {
+        val existing = reader
+        if (existing != null) return existing
+        val created = PaperReader()
+        reader = created
+        return created
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
-                "identifyPaper", "readPaper" -> executor.execute {
-                    try {
-                        check(openCvReady) { "OpenCV unavailable" }
-                        val output: Any = if (call.method == "identifyPaper") {
-                            reader.identify(call.argument<String>("path")!!)
-                        } else {
-                            reader.read(call.argument<String>("token")!!,
-                                call.argument<List<Map<String, Any>>>("boxes")!!)
+                "identifyPaper" -> {
+                    val path = call.argument<String>("path")
+                    if (path == null) {
+                        result.error("BAD_ARGS", "path is required", null)
+                        return@setMethodCallHandler
+                    }
+                    executor.execute {
+                        try {
+                            if (!openCvReady) {
+                                throw OmrException("OpenCV native library failed to load on this device")
+                            }
+                            val output = getOrCreateReader().identify(path)
+                            mainHandler.post { result.success(output) }
+                        } catch (t: Throwable) {
+                            try {
+                                reader?.close()
+                            } catch (_: Throwable) {
+                            }
+                            mainHandler.post { result.error("PAPER", t.message ?: t.toString(), null) }
                         }
-                        mainHandler.post { result.success(output) }
-                    } catch (e: Exception) {
-                        reader.close()
-                        mainHandler.post { result.error("PAPER", e.message, null) }
                     }
                 }
+
+                "readPaper" -> {
+                    val token = call.argument<String>("token")
+                    val boxes = call.argument<List<Map<String, Any>>>("boxes")
+                    if (token == null || boxes == null) {
+                        result.error("BAD_ARGS", "token and boxes are required", null)
+                        return@setMethodCallHandler
+                    }
+                    executor.execute {
+                        try {
+                            if (!openCvReady) {
+                                throw OmrException("OpenCV native library failed to load on this device")
+                            }
+                            val output = getOrCreateReader().read(token, boxes)
+                            mainHandler.post { result.success(output) }
+                        } catch (t: Throwable) {
+                            try {
+                                reader?.close()
+                            } catch (_: Throwable) {
+                            }
+                            mainHandler.post { result.error("PAPER", t.message ?: t.toString(), null) }
+                        }
+                    }
+                }
+
+                "closePaper" -> executor.execute {
+                    try {
+                        reader?.close()
+                    } catch (_: Throwable) {
+                    }
+                    mainHandler.post { result.success(null) }
+                }
+
                 "status" -> executor.execute {
                     val ok = openCvReady
                     val info = mapOf(
@@ -70,11 +122,12 @@ class MainActivity : FlutterActivity() {
                         return@setMethodCallHandler
                     }
                     executor.execute {
+                        var engine: OmrEngine? = null
                         try {
                             if (!openCvReady) {
                                 throw OmrException("OpenCV native library failed to load on this device")
                             }
-                            val engine = OmrEngine()
+                            engine = OmrEngine()
                             val r = engine.processFile(path, numQuestions, choicesCount)
                             val map = HashMap<String, Any?>(r.toMap())
                             val rect = engine.lastRectified
@@ -88,6 +141,12 @@ class MainActivity : FlutterActivity() {
                             mainHandler.post { result.error("OMR_ERROR", e.message, null) }
                         } catch (t: Throwable) {
                             mainHandler.post { result.error("OMR_CRASH", t.toString(), null) }
+                        } finally {
+                            try {
+                                engine?.lastRectified?.release()
+                                engine?.lastRectified = null
+                            } catch (_: Throwable) {
+                            }
                         }
                     }
                 }
@@ -98,7 +157,18 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
-        executor.execute { reader.close() }
+        val existing = reader
+        if (existing != null) {
+            try {
+                executor.execute {
+                    try {
+                        existing.close()
+                    } catch (_: Throwable) {
+                    }
+                }
+            } catch (_: RejectedExecutionException) {
+            }
+        }
         executor.shutdown()
         super.onDestroy()
     }

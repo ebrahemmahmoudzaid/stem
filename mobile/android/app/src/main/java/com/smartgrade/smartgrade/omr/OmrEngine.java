@@ -151,42 +151,67 @@ public final class OmrEngine {
     private static List<double[]> findMarkerCandidates(Mat gray) {
         int h = gray.rows(), w = gray.cols();
         Mat blur = new Mat(), th = new Mat();
-        Imgproc.GaussianBlur(gray, blur, new Size(5, 5), 0);
-        Imgproc.threshold(blur, th, 0, 255, Imgproc.THRESH_BINARY_INV + Imgproc.THRESH_OTSU);
         Mat kernel = Mat.ones(3, 3, CvType.CV_8U);
-        Imgproc.morphologyEx(th, th, Imgproc.MORPH_OPEN, kernel);
+        Mat thCopy = null;
+        Mat hierarchy = new Mat();
         List<MatOfPoint> contours = new ArrayList<>();
-        Imgproc.findContours(th.clone(), contours, new Mat(), Imgproc.RETR_LIST, Imgproc.CHAIN_APPROX_SIMPLE);
-        double imgArea = (double) h * w;
-        List<double[]> cands = new ArrayList<>();
-        Mat mask = Mat.zeros(th.size(), CvType.CV_8U);
-        for (MatOfPoint c : contours) {
-            double area = Imgproc.contourArea(c);
-            if (area < imgArea * 0.00015 || area > imgArea * 0.02) continue;
-            Rect r = Imgproc.boundingRect(c);
-            double aspect = r.width / (double) r.height;
-            if (aspect < 0.6 || aspect > 1.6) continue;
-            MatOfInt hullIdx = new MatOfInt();
-            Imgproc.convexHull(c, hullIdx);
-            Point[] pts = c.toArray();
-            int[] idx = hullIdx.toArray();
-            Point[] hullPts = new Point[idx.length];
-            for (int i = 0; i < idx.length; i++) hullPts[i] = pts[idx[i]];
-            double hullArea = Imgproc.contourArea(new MatOfPoint(hullPts));
-            if (hullArea <= 0 || area / hullArea < 0.85) continue;
-            if (area / ((double) r.width * r.height) < 0.6) continue;
-            MatOfPoint2f c2f = new MatOfPoint2f(pts);
-            MatOfPoint2f approx = new MatOfPoint2f();
-            Imgproc.approxPolyDP(c2f, approx, 0.06 * Imgproc.arcLength(c2f, true), true);
-            int n = approx.rows();
-            if (n < 4 || n > 6) continue;
-            mask.setTo(new Scalar(0));
-            Imgproc.drawContours(mask, Collections.singletonList(c), -1, new Scalar(255), -1);
-            if (Core.mean(th, mask).val[0] < 200) continue;
-            Moments m = Imgproc.moments(c);
-            cands.add(new double[]{m.m10 / m.m00, m.m01 / m.m00, area});
+        Mat mask = null;
+        try {
+            Imgproc.GaussianBlur(gray, blur, new Size(5, 5), 0);
+            Imgproc.threshold(blur, th, 0, 255, Imgproc.THRESH_BINARY_INV + Imgproc.THRESH_OTSU);
+            Imgproc.morphologyEx(th, th, Imgproc.MORPH_OPEN, kernel);
+            thCopy = th.clone();
+            Imgproc.findContours(thCopy, contours, hierarchy, Imgproc.RETR_LIST, Imgproc.CHAIN_APPROX_SIMPLE);
+            double imgArea = (double) h * w;
+            List<double[]> cands = new ArrayList<>();
+            mask = Mat.zeros(th.size(), CvType.CV_8U);
+            for (MatOfPoint c : contours) {
+                double area = Imgproc.contourArea(c);
+                if (area < imgArea * 0.00015 || area > imgArea * 0.02) continue;
+                Rect r = Imgproc.boundingRect(c);
+                double aspect = r.width / (double) r.height;
+                if (aspect < 0.6 || aspect > 1.6) continue;
+                MatOfInt hullIdx = new MatOfInt();
+                MatOfPoint hullMat = null;
+                MatOfPoint2f c2f = null;
+                MatOfPoint2f approx = null;
+                try {
+                    Imgproc.convexHull(c, hullIdx);
+                    Point[] pts = c.toArray();
+                    int[] idx = hullIdx.toArray();
+                    Point[] hullPts = new Point[idx.length];
+                    for (int i = 0; i < idx.length; i++) hullPts[i] = pts[idx[i]];
+                    hullMat = new MatOfPoint(hullPts);
+                    double hullArea = Imgproc.contourArea(hullMat);
+                    if (hullArea <= 0 || area / hullArea < 0.85) continue;
+                    if (area / ((double) r.width * r.height) < 0.6) continue;
+                    c2f = new MatOfPoint2f(pts);
+                    approx = new MatOfPoint2f();
+                    Imgproc.approxPolyDP(c2f, approx, 0.06 * Imgproc.arcLength(c2f, true), true);
+                    int n = approx.rows();
+                    if (n < 4 || n > 6) continue;
+                    mask.setTo(new Scalar(0));
+                    Imgproc.drawContours(mask, Collections.singletonList(c), -1, new Scalar(255), -1);
+                    if (Core.mean(th, mask).val[0] < 200) continue;
+                    Moments m = Imgproc.moments(c);
+                    cands.add(new double[]{m.m10 / m.m00, m.m01 / m.m00, area});
+                } finally {
+                    hullIdx.release();
+                    if (hullMat != null) hullMat.release();
+                    if (c2f != null) c2f.release();
+                    if (approx != null) approx.release();
+                }
+            }
+            return cands;
+        } finally {
+            blur.release();
+            th.release();
+            kernel.release();
+            if (thCopy != null) thCopy.release();
+            hierarchy.release();
+            if (mask != null) mask.release();
+            for (MatOfPoint c : contours) c.release();
         }
-        return cands;
     }
 
     private static double[][] selectMarkers(List<double[]> cands, int rows, int cols) throws OmrException {
@@ -222,9 +247,15 @@ public final class OmrEngine {
                 {pool.get(iMaxS)[0], pool.get(iMaxS)[1]}, {pool.get(iMinD)[0], pool.get(iMinD)[1]}};
         Set<Integer> distinct = new HashSet<>(Arrays.asList(iMinS, iMaxD, iMaxS, iMinD));
         if (distinct.size() < 4) throw new OmrException("Corner markers are ambiguous; retake the photo.");
-        double quadArea = Imgproc.contourArea(new MatOfPoint2f(
+        MatOfPoint2f quad = new MatOfPoint2f(
                 new Point(chosen[0][0], chosen[0][1]), new Point(chosen[1][0], chosen[1][1]),
-                new Point(chosen[2][0], chosen[2][1]), new Point(chosen[3][0], chosen[3][1])));
+                new Point(chosen[2][0], chosen[2][1]), new Point(chosen[3][0], chosen[3][1]));
+        double quadArea;
+        try {
+            quadArea = Imgproc.contourArea(quad);
+        } finally {
+            quad.release();
+        }
         if (quadArea < (double) rows * cols * 0.08) {
             throw new OmrException("Sheet appears too small in the image; move the camera closer.");
         }
@@ -234,48 +265,70 @@ public final class OmrEngine {
     private boolean upsideDown(Mat warped) {
         int h = warped.rows();
         int c0 = (int) (30 * scale), c1 = (int) (180 * scale);
-        double top = Core.mean(warped.submat((int) (22 * scale), (int) (34 * scale), c0, c1)).val[0];
-        double bottom = Core.mean(warped.submat(h - (int) (34 * scale), h - (int) (22 * scale), c0, c1)).val[0];
-        return top > bottom + 15;
+        Mat topBand = warped.submat((int) (22 * scale), (int) (34 * scale), c0, c1);
+        Mat bottomBand = warped.submat(h - (int) (34 * scale), h - (int) (22 * scale), c0, c1);
+        try {
+            double top = Core.mean(topBand).val[0];
+            double bottom = Core.mean(bottomBand).val[0];
+            return top > bottom + 15;
+        } finally {
+            topBand.release();
+            bottomBand.release();
+        }
     }
 
     /** Locate markers and return a top-down grayscale view in template space. */
     public Mat rectify(Mat image) throws OmrException {
         if (image == null || image.empty()) throw new OmrException("Empty image");
         Mat gray = new Mat();
-        if (image.channels() == 3) Imgproc.cvtColor(image, gray, Imgproc.COLOR_BGR2GRAY);
-        else if (image.channels() == 4) Imgproc.cvtColor(image, gray, Imgproc.COLOR_BGRA2GRAY);
-        else gray = image.clone();
-        int maxSide = 1800;
-        double ratio = 1.0;
-        Mat small = gray;
-        if (Math.max(gray.rows(), gray.cols()) > maxSide) {
-            ratio = maxSide / (double) Math.max(gray.rows(), gray.cols());
-            small = new Mat();
-            Imgproc.resize(gray, small, new Size(), ratio, ratio, Imgproc.INTER_AREA);
+        Mat small = null;
+        MatOfPoint2f src = null;
+        MatOfPoint2f dst = null;
+        Mat M = null;
+        try {
+            if (image.channels() == 3) Imgproc.cvtColor(image, gray, Imgproc.COLOR_BGR2GRAY);
+            else if (image.channels() == 4) Imgproc.cvtColor(image, gray, Imgproc.COLOR_BGRA2GRAY);
+            else {
+                gray.release();
+                gray = image.clone();
+            }
+            int maxSide = 1800;
+            double ratio = 1.0;
+            small = gray;
+            if (Math.max(gray.rows(), gray.cols()) > maxSide) {
+                ratio = maxSide / (double) Math.max(gray.rows(), gray.cols());
+                small = new Mat();
+                Imgproc.resize(gray, small, new Size(), ratio, ratio, Imgproc.INTER_AREA);
+            }
+            double[][] mk = selectMarkers(findMarkerCandidates(small), small.rows(), small.cols());
+            for (double[] p : mk) {
+                p[0] /= ratio;
+                p[1] /= ratio;
+            }
+            // Marker rectangle is portrait; if it appears landscape the sheet is rotated ~90 deg.
+            if (dist(mk[0], mk[1]) > dist(mk[0], mk[3])) {
+                mk = new double[][]{mk[1], mk[2], mk[3], mk[0]};
+            }
+            src = new MatOfPoint2f(new Point(mk[0][0], mk[0][1]), new Point(mk[1][0], mk[1][1]),
+                    new Point(mk[2][0], mk[2][1]), new Point(mk[3][0], mk[3][1]));
+            double[][] d = SheetTemplate.MARKERS_MM;
+            dst = new MatOfPoint2f(new Point(d[0][0] * scale, d[0][1] * scale),
+                    new Point(d[1][0] * scale, d[1][1] * scale), new Point(d[2][0] * scale, d[2][1] * scale),
+                    new Point(d[3][0] * scale, d[3][1] * scale));
+            M = Imgproc.getPerspectiveTransform(src, dst);
+            int W = (int) Math.rint(SheetTemplate.PAGE_W_MM * scale);
+            int H = (int) Math.rint(SheetTemplate.PAGE_H_MM * scale);
+            Mat warped = new Mat();
+            Imgproc.warpPerspective(gray, warped, M, new Size(W, H), Imgproc.INTER_LINEAR, Core.BORDER_REPLICATE);
+            if (upsideDown(warped)) Core.rotate(warped, warped, Core.ROTATE_180);
+            return warped;
+        } finally {
+            if (small != null && small != gray) small.release();
+            gray.release();
+            if (src != null) src.release();
+            if (dst != null) dst.release();
+            if (M != null) M.release();
         }
-        double[][] mk = selectMarkers(findMarkerCandidates(small), small.rows(), small.cols());
-        for (double[] p : mk) {
-            p[0] /= ratio;
-            p[1] /= ratio;
-        }
-        // Marker rectangle is portrait; if it appears landscape the sheet is rotated ~90 deg.
-        if (dist(mk[0], mk[1]) > dist(mk[0], mk[3])) {
-            mk = new double[][]{mk[1], mk[2], mk[3], mk[0]};
-        }
-        MatOfPoint2f src = new MatOfPoint2f(new Point(mk[0][0], mk[0][1]), new Point(mk[1][0], mk[1][1]),
-                new Point(mk[2][0], mk[2][1]), new Point(mk[3][0], mk[3][1]));
-        double[][] d = SheetTemplate.MARKERS_MM;
-        MatOfPoint2f dst = new MatOfPoint2f(new Point(d[0][0] * scale, d[0][1] * scale),
-                new Point(d[1][0] * scale, d[1][1] * scale), new Point(d[2][0] * scale, d[2][1] * scale),
-                new Point(d[3][0] * scale, d[3][1] * scale));
-        Mat M = Imgproc.getPerspectiveTransform(src, dst);
-        int W = (int) Math.rint(SheetTemplate.PAGE_W_MM * scale);
-        int H = (int) Math.rint(SheetTemplate.PAGE_H_MM * scale);
-        Mat warped = new Mat();
-        Imgproc.warpPerspective(gray, warped, M, new Size(W, H), Imgproc.INTER_LINEAR, Core.BORDER_REPLICATE);
-        if (upsideDown(warped)) Core.rotate(warped, warped, Core.ROTATE_180);
-        return warped;
     }
 
     private static double dist(double[] a, double[] b) {
@@ -285,10 +338,14 @@ public final class OmrEngine {
     // ------------------------------------------------------------- reading
     Mat binarize(Mat warped) {
         Mat blur = new Mat(), bin = new Mat();
-        Imgproc.GaussianBlur(warped, blur, new Size(5, 5), 0);
-        int block = ((int) (SheetTemplate.BUBBLE_RADIUS_MM * scale * 6)) | 1;
-        Imgproc.adaptiveThreshold(blur, bin, 255, Imgproc.ADAPTIVE_THRESH_MEAN_C, Imgproc.THRESH_BINARY_INV, block, 12);
-        return bin;
+        try {
+            Imgproc.GaussianBlur(warped, blur, new Size(5, 5), 0);
+            int block = ((int) (SheetTemplate.BUBBLE_RADIUS_MM * scale * 6)) | 1;
+            Imgproc.adaptiveThreshold(blur, bin, 255, Imgproc.ADAPTIVE_THRESH_MEAN_C, Imgproc.THRESH_BINARY_INV, block, 12);
+            return bin;
+        } finally {
+            blur.release();
+        }
     }
 
     /** Dark-pixel ratio inside 72% of the bubble radius (excludes the printed outline). */
@@ -301,11 +358,17 @@ public final class OmrEngine {
         int x0 = Math.max(0, cx - r), x1 = Math.min(binary.cols(), cx + r + 1);
         Mat patch = binary.submat(y0, y1, x0, x1);
         Mat mask = Mat.zeros(patch.size(), CvType.CV_8U);
-        Imgproc.circle(mask, new Point(cx - x0, cy - y0), inner, new Scalar(255), -1);
-        int total = Core.countNonZero(mask);
         Mat both = new Mat();
-        Core.bitwise_and(patch, mask, both);
-        return Core.countNonZero(both) / (double) Math.max(1, total);
+        try {
+            Imgproc.circle(mask, new Point(cx - x0, cy - y0), inner, new Scalar(255), -1);
+            int total = Core.countNonZero(mask);
+            Core.bitwise_and(patch, mask, both);
+            return Core.countNonZero(both) / (double) Math.max(1, total);
+        } finally {
+            both.release();
+            mask.release();
+            patch.release();
+        }
     }
 
     private static double r3(double v) {
@@ -398,21 +461,29 @@ public final class OmrEngine {
         }
         Mat warped = rectify(image);
         Mat binary = binarize(warped);
-        List<QuestionReading> qs = new ArrayList<>();
-        for (int q = 1; q <= numQuestions; q++) qs.add(readQuestion(q, binary, choicesCount));
-        List<String> warnings = new ArrayList<>();
-        List<Integer> extra = new ArrayList<>();
-        for (int q = numQuestions + 1; q <= SheetTemplate.MAX_QUESTIONS; q++) {
-            if (!"blank".equals(readQuestion(q, binary, choicesCount).status)) extra.add(q);
+        try {
+            List<QuestionReading> qs = new ArrayList<>();
+            for (int q = 1; q <= numQuestions; q++) qs.add(readQuestion(q, binary, choicesCount));
+            List<String> warnings = new ArrayList<>();
+            List<Integer> extra = new ArrayList<>();
+            for (int q = numQuestions + 1; q <= SheetTemplate.MAX_QUESTIONS; q++) {
+                if (!"blank".equals(readQuestion(q, binary, choicesCount).status)) extra.add(q);
+            }
+            if (!extra.isEmpty()) {
+                List<Integer> shown = extra.subList(0, Math.min(10, extra.size()));
+                warnings.add("Marks found beyond question " + numQuestions + ": " + shown);
+            }
+            IdReading sid = readId(binary, SheetTemplate.STUDENT_ID_MM);
+            IdReading eid = readId(binary, SheetTemplate.EXAM_ID_MM);
+            if (lastRectified != null) lastRectified.release();
+            lastRectified = warped;
+            return new Result(qs, sid, eid, warnings, System.currentTimeMillis() - t0);
+        } catch (RuntimeException | Error e) {
+            warped.release();
+            throw e;
+        } finally {
+            binary.release();
         }
-        if (!extra.isEmpty()) {
-            List<Integer> shown = extra.subList(0, Math.min(10, extra.size()));
-            warnings.add("Marks found beyond question " + numQuestions + ": " + shown);
-        }
-        IdReading sid = readId(binary, SheetTemplate.STUDENT_ID_MM);
-        IdReading eid = readId(binary, SheetTemplate.EXAM_ID_MM);
-        lastRectified = warped;
-        return new Result(qs, sid, eid, warnings, System.currentTimeMillis() - t0);
     }
 
     /** Rectified grayscale sheet from the last successful process() (for preview/debug). */
@@ -421,7 +492,11 @@ public final class OmrEngine {
     public Result processFile(String path, int numQuestions, int choicesCount) throws OmrException {
         // IMREAD_COLOR honours EXIF orientation (phone JPEGs are often stored rotated).
         Mat img = Imgcodecs.imread(path, Imgcodecs.IMREAD_COLOR);
-        if (img == null || img.empty()) throw new OmrException("Cannot read image: " + path);
-        return process(img, numQuestions, choicesCount);
+        try {
+            if (img == null || img.empty()) throw new OmrException("Cannot read image: " + path);
+            return process(img, numQuestions, choicesCount);
+        } finally {
+            if (img != null) img.release();
+        }
     }
 }

@@ -131,9 +131,13 @@ Future<Uint8List> renderPaper(
     'NotoSansMath-Regular',
     'NotoSansSymbols-Regular'
   ]) {
-    final f = File('/system/fonts/$name.ttf');
-    if (await f.exists()) {
-      fonts.add(pw.Font.ttf(ByteData.sublistView(await f.readAsBytes())));
+    try {
+      final f = File('/system/fonts/$name.ttf');
+      if (await f.exists()) {
+        fonts.add(pw.Font.ttf(ByteData.sublistView(await f.readAsBytes())));
+      }
+    } catch (_) {
+      // Skip unsupported or unreadable system font files on this device.
     }
   }
   final font = fonts.isEmpty ? pw.Font.courier() : fonts.first;

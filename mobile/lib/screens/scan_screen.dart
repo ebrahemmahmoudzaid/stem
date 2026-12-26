@@ -203,7 +203,12 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
 
   Future<void> _pickGallery() async {
     try {
-      final x = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 95);
+      final x = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 3200,
+        maxHeight: 3200,
+        imageQuality: 96,
+      );
       if (x == null || !mounted) return;
       setState(() {
         _captured = File(x.path);
@@ -369,7 +374,11 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       child = Image.file(_captured!, fit: BoxFit.contain);
     } else if (_cam != null && _cam!.value.isInitialized) {
       child = Stack(fit: StackFit.expand, children: [
-        Center(child: AspectRatio(aspectRatio: 1 / _cam!.value.aspectRatio, child: CameraPreview(_cam!))),
+        Center(
+          child: _cam!.value.aspectRatio > 0
+              ? AspectRatio(aspectRatio: 1 / _cam!.value.aspectRatio, child: CameraPreview(_cam!))
+              : CameraPreview(_cam!),
+        ),
         IgnorePointer(child: CustomPaint(painter: _SheetGuidePainter())),
         const Positioned(
           left: 0,

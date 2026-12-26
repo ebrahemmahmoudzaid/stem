@@ -46,8 +46,11 @@ def main():
         p = subprocess.run(["java", "-cp", os.pathsep.join([cv, out, stdlib]), "BridgeCheck", sheet,
                             os.path.join(out, "rect.jpg")], capture_output=True, text=True, check=True)
         print(p.stdout)
-        ok = ("opencv=true" in p.stdout and "questions=20" in p.stdout and "status=multiple" in p.stdout
-              and "OMR_ERROR" in p.stdout and "BAD_ARGS" in p.stdout and "NOT_IMPLEMENTED" in p.stdout)
+        ok = ("ctor=ok" in p.stdout and "opencv=true" in p.stdout and "questions=20" in p.stdout
+              and "status=multiple" in p.stdout and "identify no path -> ERROR BAD_ARGS" in p.stdout
+              and "identify bad image -> ERROR PAPER" in p.stdout and "read no args -> ERROR BAD_ARGS" in p.stdout
+              and "closePaper -> null" in p.stdout and "OMR_ERROR" in p.stdout
+              and "BAD_ARGS" in p.stdout and "NOT_IMPLEMENTED" in p.stdout)
         print("BRIDGE CHECK:", "PASSED" if ok else "FAILED")
         sys.exit(0 if ok else 1)
 

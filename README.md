@@ -57,7 +57,7 @@ The Pi connection manager (`mobile/lib/services/pi_connection_manager.dart`):
 1. `setup.bat` installs the Python tools and Flutter packages.
 2. Connect the phone over USB with USB debugging enabled, then run `run_mobile.bat`. To build an APK instead:
    `run_mobile.bat apk` → `mobile\build\app\outputs\flutter-apk\app-release.apk`.
-   *The first build downloads the OpenCV Android SDK (`org.opencv:opencv:4.10.0`) from Maven Central.*
+   *The first build downloads the OpenCV Android SDK (`org.opencv:opencv:4.13.0`) from Maven Central.*
 3. Print `sample_data/smartgrade_bubble_sheet.pdf` on A4 at 100 % scale.
 4. In the app: **Exams** → create an exam → enter the answer key → **Students** → add a student → **Scan** →
    select the exam (and the student, or let the app read the Student ID bubbles) → capture → **Grade sheet**.
@@ -154,6 +154,15 @@ The Pi Zero W GPIO uses **3.3 V**. The HC-SR04 **Echo pin outputs 5 V and needs 
 
 Start with [public-data training in Colab](https://colab.research.google.com/github/ebrahemmahmoudzaid/stem/blob/main/training/SmartGrade_Public_Training.ipynb) for English handwriting, essay scores and mathematical answers. Use the [classroom-data notebook](training/SmartGrade_Colab.ipynb) and [training guide](training/README.md) to fine-tune and evaluate image transcription and rubric scoring. The optional grading model can be served separately from question generation.
 
-## Android debug build
+## Android CI builds
 
-The manual **SmartGrade Android debug APK** workflow in GitHub Actions runs Flutter tests, builds an ARM64 debug APK and retains the artifact for seven days. It can be started from the Actions tab once the workflow is on the default branch. The APK contains no configured AI credentials.
+- **SmartGrade Android release APK** (`.github/workflows/android-release.yml`) runs automatically on every push to `main` (and runs checks on pull requests to `main`, plus manual dispatch). Before publishing, it gates the release on:
+  - exported Java template check (`scripts/export_template.py --check`),
+  - backend `pytest` suite including Java-vs-Python OMR parity (`test_android_omr_parity.py`),
+  - Android `MethodChannel` bridge check (`scripts/check_android_bridge.py`, including `MainActivity` construction before `OpenCVLoader.initLocal()`),
+  - `flutter analyze`, `flutter test` (with Pi loopback test), and `PaperReader` verification on the exported integrated exam PDF (`scripts/check_paper.py`),
+  - building the debug-signed **ARM64 release APK** (`minSdk 24`, OpenCV `4.13.0`), checking `aapt2` badging, `apksigner verify`, `lib/arm64-v8a/libopencv_java4.so` presence, and 16 KB ELF alignment.
+  Passing runs upload a 30-day workflow artifact and (on pushes to `main`) publish a GitHub Release tagged `main-<short_sha>` marked **Latest**.
+- **SmartGrade Android debug APK** (`.github/workflows/android-debug.yml`) remains available as a manual workflow for ARM64 debug builds (retained for seven days).
+
+Neither APK contains configured AI credentials.

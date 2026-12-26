@@ -254,7 +254,7 @@ class _PaperDetailState extends State<PaperDetail> {
                       Text('Reference: ${q["answer"]}'),
                       for (final (i, r) in (q['rubric'] as List).indexed)
                         Text(
-                            '${result["points"][i]} / ${r["points"]}  ${r["label"]}'),
+                            '${(result["points"] is List && i < (result["points"] as List).length) ? result["points"][i] : "-"} / ${r["points"]}  ${r["label"]}'),
                       Text(result['explanation']),
                       Text(
                           'Original score: ${result["score"]} / ${q["marks"]}'),
@@ -338,7 +338,7 @@ class _PaperDetailState extends State<PaperDetail> {
                 title: Text('Q${g["q"] + 1}  ${questions[g["q"]]["kind"]}'),
                 subtitle: Text(g['correction'] != null
                     ? 'Corrected'
-                    : jsonDecode(g['result'])['estimated']
+                    : jsonDecode(g['result'])['estimated'] == true
                         ? 'Flagged • check reading'
                         : 'View answer'),
                 trailing: Text(
