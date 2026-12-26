@@ -243,7 +243,9 @@ class PaperStore {
               error!.contains('401') ||
               error!.contains('429') ||
               error!.contains('503') ||
-              error!.contains('Set up remote')) break;
+              error!.contains('Set up remote')) {
+            break;
+          }
         }
       }
     } catch (e) {

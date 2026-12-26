@@ -21,8 +21,9 @@ void main() {
         .listen((line) {
       log.add(line);
       final match = RegExp(r'ws://127[.]0[.]0[.]1:([0-9]+)/').firstMatch(line);
-      if (match != null && !port.isCompleted)
+      if (match != null && !port.isCompleted) {
         port.complete(int.parse(match[1]!));
+      }
     });
     final subscription =
         pi.events.listen((e) => events.add(e['event'] as String));
