@@ -61,7 +61,9 @@ public final class PaperReader implements AutoCloseable {
         List<double[]> cands = new ArrayList<>();
         try {
             Imgproc.GaussianBlur(work, blur, new Size(5, 5), 0);
-            Imgproc.threshold(blur, mask, 0, 255, Imgproc.THRESH_BINARY_INV | Imgproc.THRESH_OTSU);
+            int block = Math.max(51, Math.min(201, ((int) (Math.max(work.rows(), work.cols()) * 0.08)) | 1));
+            Imgproc.adaptiveThreshold(
+                    blur, mask, 255, Imgproc.ADAPTIVE_THRESH_MEAN_C, Imgproc.THRESH_BINARY_INV, block, 18);
             Imgproc.morphologyEx(mask, mask, Imgproc.MORPH_OPEN, kernel);
             Mat copy = mask.clone();
             try {
@@ -184,10 +186,17 @@ public final class PaperReader implements AutoCloseable {
             return code;
         }
         Mat binary = new Mat();
+        Mat adaptive = new Mat();
         Mat scaled = new Mat();
         try {
             Imgproc.threshold(header, binary, 0, 255, Imgproc.THRESH_BINARY | Imgproc.THRESH_OTSU);
             code = qr.detectAndDecode(binary);
+            if (extractToken(code) != null) {
+                return code;
+            }
+            Imgproc.adaptiveThreshold(
+                    header, adaptive, 255, Imgproc.ADAPTIVE_THRESH_MEAN_C, Imgproc.THRESH_BINARY, 41, 8);
+            code = qr.detectAndDecode(adaptive);
             if (extractToken(code) != null) {
                 return code;
             }
@@ -198,6 +207,7 @@ public final class PaperReader implements AutoCloseable {
             }
         } finally {
             binary.release();
+            adaptive.release();
             scaled.release();
         }
         return null;
