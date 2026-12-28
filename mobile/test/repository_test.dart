@@ -73,12 +73,15 @@ void main() {
     final paperId = await store.publish('Unit 1 Quiz', 'Mathematics', questions, [st.id]);
     final paper = (await store.paperById(paperId))!;
     final copyRows = await store.copies(paperId);
-    expect(copyRows.length, 1);
+    expect(copyRows.length, 2); // 2 MCQs on page 1, Essay on page 2
 
-    // Q0 correct (2/2), Q1 double/ambiguous mark (0/2, needs_review), Q2 written (queued for AI).
-    await store.record({...paper, ...copyRows.single}, [
+    // Page 1: Q0 correct (2/2), Q1 double/ambiguous mark (0/2, needs_review).
+    await store.record({...paper, ...copyRows[0]}, [
       {'q': 0, 'crop': Uint8List.fromList([1]), 'mark': 'B'},
       {'q': 1, 'crop': Uint8List.fromList([2]), 'mark': '?'},
+    ]);
+    // Page 2: Q2 essay (queued for AI once all pages are scanned).
+    await store.record({...paper, ...copyRows[1]}, [
       {'q': 2, 'crop': Uint8List.fromList([3])},
     ]);
     await store.sync();
