@@ -1,5 +1,5 @@
-"""Hardware event logic, the Pi's WebSocket server, simulator and the
-(optional) backend hub. Simulated only - no real GPIO."""
+"""Hardware event logic, the Raspberry Pi WebSocket server, and simulator tests.
+Simulated only - no real GPIO."""
 import importlib
 
 import pytest
@@ -23,7 +23,8 @@ def test_paper_debounce_and_hysteresis():
         assert lg.update_distance(None) == []
     assert lg.update_distance(None)[0]["event"] == "PAPER_REMOVED"
     # noise spike does not trigger
-    lg.update_distance(5); lg.update_distance(40)
+    lg.update_distance(5)
+    lg.update_distance(40)
     assert not lg.paper_present
 
 
@@ -46,42 +47,18 @@ def test_simulator_offline_sequence():
     from sensor_simulator import Simulator
     sim = Simulator(serve=False, log=lambda *_: None)
     sim.tick(1)
-    sim.low_light(); sim.place_paper(); sim.remove_paper(); sim.normal_light()
+    sim.low_light()
+    sim.place_paper()
+    sim.remove_paper()
+    sim.normal_light()
     names = [(e["event"], e.get("status")) for e in sim.sent]
     assert names == [("LIGHT_STATUS", "NORMAL_LIGHT"), ("LIGHT_STATUS", "LOW_LIGHT"),
                      ("PAPER_DETECTED", None), ("PAPER_REMOVED", None), ("LIGHT_STATUS", "NORMAL_LIGHT")]
     assert sim.sent[1]["led"] is True and sim.sent[-1]["led"] is False
 
 
-def test_websocket_device_to_client_relay(client):
-    with client.websocket_connect("/ws/hardware?role=client") as app_ws:
-        assert app_ws.receive_json()["event"] == "DEVICE_STATUS"
-        with client.websocket_connect("/ws/hardware?role=device&device_id=PI_TEST") as dev:
-            assert app_ws.receive_json()["connected_devices"] == 1
-            dev.send_json({"event": "PAPER_DETECTED", "device_id": "PI_TEST"})
-            msg = app_ws.receive_json()
-            assert msg["event"] == "PAPER_DETECTED" and msg["device_id"] == "PI_TEST"
-            dev.send_json({"event": "LIGHT_STATUS", "device_id": "PI_TEST", "status": "LOW_LIGHT", "led": True})
-            assert app_ws.receive_json()["status"] == "LOW_LIGHT"
-            # app -> device command
-            app_ws.send_json({"command": "LED_ON"})
-            assert dev.receive_json()["command"] == "LED_ON"
-            # invalid event is rejected, not relayed
-            dev.send_json({"event": "BOGUS"})
-            assert dev.receive_json()["event"] == "ERROR"
-        st = client.get("/api/hardware/status").json()
-        dev_state = next(d for d in st["devices"] if d["device_id"] == "PI_TEST")
-        assert dev_state["paper_present"] is True and dev_state["light"] == "LOW_LIGHT" and dev_state["connected"] is False
-
-
-def test_http_event_fallback(client):
-    r = client.post("/api/hardware/events", json={"event": "PAPER_REMOVED", "device_id": "PI_HTTP"})
-    assert r.status_code == 200 and r.json()["event"] == "PAPER_REMOVED"
-    assert client.post("/api/hardware/events", json={"event": "LIGHT_STATUS", "status": "x"}).status_code == 422
-
-
 # ---------------------------------------------------------------------------
-# v2: the phone app connects DIRECTLY to the Pi's WebSocket server
+# The Android app connects DIRECTLY to the Raspberry Pi WebSocket server
 # ---------------------------------------------------------------------------
 def _app_client(port):
     from websockets.sync.client import connect
@@ -109,7 +86,7 @@ def test_pi_server_app_receives_events_and_sends_commands():
             ev = _recv(app)
             assert ev["status"] == "LOW_LIGHT" and ev["led"] is True and sim.sensors.led
             # app -> Pi commands
-            import json, time
+            import json
             app.send(json.dumps({"command": "PING"}))
             ev = _recv(app)
             assert ev["event"] == "HEARTBEAT" and ev["paper_present"] is True and ev["light"] == "LOW_LIGHT"
@@ -147,9 +124,11 @@ def test_two_apps_receive_same_event():
     sim = Simulator(port=0, host="127.0.0.1", log=lambda *_: None)
     try:
         with _app_client(sim.port) as a, _app_client(sim.port) as b:
-            _recv(a), _recv(b)            # connect snapshots
-            sim.tick(1)                   # first reading always reports the light level
-            _recv(a), _recv(b)
+            _recv(a)
+            _recv(b)            # connect snapshots
+            sim.tick(1)         # first reading always reports the light level
+            _recv(a)
+            _recv(b)
             sim.place_paper()
             assert _recv(a)["event"] == _recv(b)["event"] == "PAPER_DETECTED"
     finally:
@@ -158,7 +137,6 @@ def test_two_apps_receive_same_event():
 
 def test_controller_cleans_up_if_websocket_port_is_busy(monkeypatch):
     from unittest.mock import Mock
-    import pytest
     import raspberry_controller as controller
 
     driver = Mock()

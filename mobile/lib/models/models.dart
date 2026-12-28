@@ -5,154 +5,195 @@ class Student {
 
   Student({required this.id, required this.studentCode, required this.fullName});
 
-  factory Student.fromJson(Map<String, dynamic> j) =>
-      Student(id: j['id'] as int, studentCode: j['student_code'] as String, fullName: j['full_name'] as String);
+  factory Student.fromJson(Map<String, dynamic> j) => Student(
+        id: j['id'] as int,
+        studentCode: j['student_code'] as String,
+        fullName: j['full_name'] as String,
+      );
 }
 
-class Exam {
-  final int id;
+class StudentSummary {
+  final Student student;
+  final int assignedExams;
+  final int completedExams;
+  final double? averagePercentage;
+
+  const StudentSummary({
+    required this.student,
+    required this.assignedExams,
+    required this.completedExams,
+    this.averagePercentage,
+  });
+}
+
+class StudentExamSummary {
+  final int paperId;
   final String title;
   final String subject;
-  final String description;
+  final String createdAt;
+  final int totalPages;
+  final int scannedPages;
+  final List<int> missingPages;
   final int totalQuestions;
-  final int choicesCount;
-  final bool hasAnswerKey;
+  final int gradedQuestions;
+  final double mcqScore;
+  final double mcqMax;
+  final double essayScore;
+  final double essayMax;
+  final double totalScore;
+  final double maxScore;
+  final double percentage;
+  final int pendingMcqReview;
+  final int pendingAi;
+  final String status; // complete | missing_pages | waiting_ai | needs_review
 
-  Exam({
-    required this.id,
+  const StudentExamSummary({
+    required this.paperId,
     required this.title,
     required this.subject,
-    required this.description,
+    required this.createdAt,
+    required this.totalPages,
+    required this.scannedPages,
+    required this.missingPages,
     required this.totalQuestions,
-    required this.choicesCount,
-    required this.hasAnswerKey,
-  });
-
-  factory Exam.fromJson(Map<String, dynamic> j) => Exam(
-        id: j['id'] as int,
-        title: j['title'] as String,
-        subject: (j['subject'] ?? '') as String,
-        description: (j['description'] ?? '') as String,
-        totalQuestions: j['total_questions'] as int,
-        choicesCount: j['choices_count'] as int,
-        hasAnswerKey: (j['has_answer_key'] ?? false) as bool,
-      );
-
-  List<String> get choices => const ['A', 'B', 'C', 'D'].sublist(0, choicesCount);
-}
-
-class AnswerDetail {
-  final int questionNumber;
-  final String? selectedAnswer;
-  final String? correctAnswer;
-  final String status;
-  final double confidence;
-  final bool manuallyReviewed;
-
-  AnswerDetail({
-    required this.questionNumber,
-    required this.selectedAnswer,
-    required this.correctAnswer,
+    required this.gradedQuestions,
+    required this.mcqScore,
+    required this.mcqMax,
+    required this.essayScore,
+    required this.essayMax,
+    required this.totalScore,
+    required this.maxScore,
+    required this.percentage,
+    required this.pendingMcqReview,
+    required this.pendingAi,
     required this.status,
-    required this.confidence,
-    this.manuallyReviewed = false,
   });
-
-  factory AnswerDetail.fromJson(Map<String, dynamic> j) => AnswerDetail(
-        questionNumber: j['question_number'] as int,
-        selectedAnswer: j['selected_answer'] as String?,
-        correctAnswer: j['correct_answer'] as String?,
-        status: j['status'] as String,
-        confidence: (j['confidence'] as num).toDouble(),
-        manuallyReviewed: (j['manually_reviewed'] ?? false) as bool,
-      );
 }
 
-class SubmissionResult {
-  final int id;
+class SubjectPerformance {
+  final String subject;
+  final int completedExams;
+  final double totalScore;
+  final double maxScore;
+  final double averagePercentage;
+
+  const SubjectPerformance({
+    required this.subject,
+    required this.completedExams,
+    required this.totalScore,
+    required this.maxScore,
+    required this.averagePercentage,
+  });
+}
+
+class StudentPerformance {
+  final Student student;
+  final int assignedExams;
+  final int completedExams;
+  final int pendingExams;
+  final double overallAverage;
+  final double? mcqAverage;
+  final double? essayAverage;
+  final List<SubjectPerformance> subjects;
+  final List<StudentExamSummary> history;
+
+  const StudentPerformance({
+    required this.student,
+    required this.assignedExams,
+    required this.completedExams,
+    required this.pendingExams,
+    required this.overallAverage,
+    this.mcqAverage,
+    this.essayAverage,
+    required this.subjects,
+    required this.history,
+  });
+}
+
+class PendingMcqReview {
+  final int paperId;
+  final String paperTitle;
+  final String subject;
   final int studentId;
-  final int examId;
   final String studentCode;
   final String studentName;
-  final String examTitle;
-  final int choicesCount;
-  final int totalQuestions;
-  final int correct;
-  final int wrong;
-  final int unanswered;
-  final int review;
-  final double percentage;
-  final String score;
-  final List<String> warnings;
-  final DateTime createdAt;
-  final List<AnswerDetail> answers;
-  final String imagePath;
-  final String? previewPath;
-  final String source; // manual | auto (Raspberry Pi triggered) | gallery
+  final int questionIndex;
+  final String prompt;
+  final List<String> options;
+  final String correctAnswer;
+  final int marks;
+  final String transcript;
+  final String explanation;
 
-  SubmissionResult({
-    required this.id,
+  const PendingMcqReview({
+    required this.paperId,
+    required this.paperTitle,
+    required this.subject,
     required this.studentId,
-    required this.examId,
     required this.studentCode,
     required this.studentName,
-    required this.examTitle,
-    this.choicesCount = 4,
-    required this.totalQuestions,
-    required this.correct,
-    required this.wrong,
-    required this.unanswered,
-    required this.review,
-    required this.percentage,
-    required this.score,
-    required this.warnings,
-    required this.createdAt,
-    required this.answers,
-    this.imagePath = '',
-    this.previewPath,
-    this.source = 'manual',
+    required this.questionIndex,
+    required this.prompt,
+    required this.options,
+    required this.correctAnswer,
+    required this.marks,
+    required this.transcript,
+    required this.explanation,
   });
+}
 
-  factory SubmissionResult.fromJson(Map<String, dynamic> j) => SubmissionResult(
-        id: j['id'] as int,
-        studentId: j['student_id'] as int,
-        examId: j['exam_id'] as int,
-        studentCode: j['student_code'] as String,
-        studentName: j['student_name'] as String,
-        examTitle: j['exam_title'] as String,
-        choicesCount: (j['choices_count'] ?? 4) as int,
-        totalQuestions: j['total_questions'] as int,
-        correct: j['correct_count'] as int,
-        wrong: j['wrong_count'] as int,
-        unanswered: j['unanswered_count'] as int,
-        review: j['review_count'] as int,
-        percentage: (j['percentage'] as num).toDouble(),
-        score: j['score'] as String,
-        warnings: ((j['warnings'] ?? []) as List).map((e) => e.toString()).toList(),
-        createdAt: DateTime.tryParse(j['created_at'].toString())?.toLocal() ?? DateTime.now(),
-        answers: ((j['answers'] ?? []) as List).map((e) => AnswerDetail.fromJson(e as Map<String, dynamic>)).toList(),
-        imagePath: (j['image_path'] ?? '') as String,
-        previewPath: j['preview_path'] as String?,
-        source: (j['source'] ?? 'manual') as String,
-      );
+class ExamHistoryItem {
+  final int paperId;
+  final String paperTitle;
+  final String subject;
+  final String createdAt;
+  final int studentId;
+  final String studentCode;
+  final String studentName;
+  final int totalPages;
+  final int scannedPages;
+  final List<int> missingPages;
+  final double totalScore;
+  final double maxScore;
+  final double percentage;
+  final int pendingMcqReview;
+  final int pendingAi;
+  final String status;
 
-  int get reviewedCount => answers.where((a) => a.manuallyReviewed).length;
+  const ExamHistoryItem({
+    required this.paperId,
+    required this.paperTitle,
+    required this.subject,
+    required this.createdAt,
+    required this.studentId,
+    required this.studentCode,
+    required this.studentName,
+    required this.totalPages,
+    required this.scannedPages,
+    required this.missingPages,
+    required this.totalScore,
+    required this.maxScore,
+    required this.percentage,
+    required this.pendingMcqReview,
+    required this.pendingAi,
+    required this.status,
+  });
 }
 
 class DashboardStats {
   final int totalStudents;
   final int totalExams;
-  final int totalSubmissions;
+  final int completedPapers;
   final double averageScore;
-  final int pendingReview; // submissions with questions still needing review
+  final int pendingMcqReview;
+  final int pendingAi;
 
-  DashboardStats(this.totalStudents, this.totalExams, this.totalSubmissions, this.averageScore,
-      {this.pendingReview = 0});
-
-  factory DashboardStats.fromJson(Map<String, dynamic> j) => DashboardStats(
-        j['total_students'] as int,
-        j['total_exams'] as int,
-        j['total_submissions'] as int,
-        (j['average_score'] as num).toDouble(),
-      );
+  const DashboardStats({
+    required this.totalStudents,
+    required this.totalExams,
+    required this.completedPapers,
+    required this.averageScore,
+    this.pendingMcqReview = 0,
+    this.pendingAi = 0,
+  });
 }

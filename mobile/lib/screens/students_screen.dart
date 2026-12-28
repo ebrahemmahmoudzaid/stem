@@ -6,6 +6,7 @@ import '../models/models.dart';
 import '../services/app_state.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import 'student_profile_screen.dart';
 
 class StudentsScreen extends StatefulWidget {
   const StudentsScreen({super.key});
@@ -15,7 +16,7 @@ class StudentsScreen extends StatefulWidget {
 }
 
 class _StudentsScreenState extends State<StudentsScreen> {
-  List<Student> _students = [];
+  List<StudentSummary> _students = [];
   bool _loading = true;
   String? _error;
   final _search = TextEditingController();
@@ -37,7 +38,7 @@ class _StudentsScreenState extends State<StudentsScreen> {
   Future<void> _load() async {
     setState(() => _loading = true);
     try {
-      final s = await services.repo.students(search: _search.text.trim());
+      final s = await services.repo.studentSummaries(search: _search.text.trim());
       if (mounted) {
         setState(() {
           _students = s;
@@ -45,9 +46,13 @@ class _StudentsScreenState extends State<StudentsScreen> {
         });
       }
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      if (mounted) {
+        setState(() => _error = e.toString());
+      }
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) {
+        setState(() => _loading = false);
+      }
     }
   }
 
@@ -64,11 +69,19 @@ class _StudentsScreenState extends State<StudentsScreen> {
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             TextFormField(
               controller: code,
-              decoration: sgInput('Student ID', icon: Icons.badge, helper: 'Digits on the sheet, e.g. 202401'),
+              decoration: sgInput(
+                'Student ID',
+                icon: Icons.badge,
+                helper: 'Printed in the student QR code, e.g. 202401',
+              ),
               validator: (v) {
                 final t = (v ?? '').trim();
-                if (t.isEmpty) return 'Required';
-                if (!RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(t)) return 'Letters, digits, - or _ only';
+                if (t.isEmpty) {
+                  return 'Required';
+                }
+                if (!RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(t)) {
+                  return 'Letters, digits, - or _ only';
+                }
                 return null;
               },
             ),
@@ -85,16 +98,22 @@ class _StudentsScreenState extends State<StudentsScreen> {
           TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
           FilledButton(
             onPressed: () async {
-              if (!formKey.currentState!.validate()) return;
+              if (!formKey.currentState!.validate()) {
+                return;
+              }
               try {
                 if (s == null) {
                   await services.repo.createStudent(code.text.trim(), name.text.trim());
                 } else {
                   await services.repo.updateStudent(s.id, code.text.trim(), name.text.trim());
                 }
-                if (c.mounted) Navigator.pop(c, true);
+                if (c.mounted) {
+                  Navigator.pop(c, true);
+                }
               } catch (e) {
-                if (c.mounted) showSnack(c, e.toString(), error: true);
+                if (c.mounted) {
+                  showSnack(c, e.toString(), error: true);
+                }
               }
             },
             child: const Text('Save'),
@@ -103,18 +122,28 @@ class _StudentsScreenState extends State<StudentsScreen> {
       ),
     );
     if (saved == true) {
-      if (mounted) showSnack(context, s == null ? 'Student added' : 'Student updated', color: SGColors.correct);
-      _load();
+      if (mounted) {
+        showSnack(context, s == null ? 'Student added' : 'Student updated', color: SGColors.correct);
+      }
+      await _load();
     }
   }
 
   Future<void> _delete(Student s) async {
-    if (!await confirmDialog(context, 'Delete student?', 'Delete ${s.fullName} and all their results?')) return;
+    if (!await confirmDialog(
+      context,
+      'Delete student?',
+      'Delete ${s.fullName} and all their personalized exam papers, scans, and grades?',
+    )) {
+      return;
+    }
     try {
       await services.repo.deleteStudent(s.id);
-      _load();
+      await _load();
     } catch (e) {
-      if (mounted) showSnack(context, e.toString(), error: true);
+      if (mounted) {
+        showSnack(context, e.toString(), error: true);
+      }
     }
   }
 
@@ -145,10 +174,17 @@ class _StudentsScreenState extends State<StudentsScreen> {
   }
 
   Widget _body() {
-    if (_loading && _students.isEmpty) return const Center(child: CircularProgressIndicator());
-    if (_error != null) return ErrorView(message: _error!, onRetry: _load);
+    if (_loading && _students.isEmpty) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_error != null) {
+      return ErrorView(message: _error!, onRetry: _load);
+    }
     if (_students.isEmpty) {
-      return const EmptyView(icon: Icons.people_outline, message: 'No students yet.\nTap "Add student".');
+      return const EmptyView(
+        icon: Icons.people_outline,
+        message: 'No students yet.\nTap "Add student" to build your offline SQLite roster.',
+      );
     }
     return RefreshIndicator(
       onRefresh: _load,
@@ -157,21 +193,42 @@ class _StudentsScreenState extends State<StudentsScreen> {
         itemCount: _students.length,
         separatorBuilder: (_, __) => const SizedBox(height: 8),
         itemBuilder: (_, i) {
-          final s = _students[i];
+          final summary = _students[i];
+          final s = summary.student;
+          final avgText = summary.averagePercentage == null
+              ? '${summary.assignedExams} exam${summary.assignedExams == 1 ? '' : 's'}'
+              : '${summary.completedExams}/${summary.assignedExams} exams • Avg ${summary.averagePercentage!.toStringAsFixed(1)}%';
           return SGCard(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            onTap: () async {
+              await Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => StudentProfileScreen(student: s)),
+              );
+              await _load();
+            },
             child: ListTile(
               contentPadding: EdgeInsets.zero,
               leading: CircleAvatar(
                 backgroundColor: SGColors.tint(SGColors.secondary, 0.25),
-                child: Text(s.fullName.isNotEmpty ? s.fullName[0].toUpperCase() : '?',
-                    style: const TextStyle(color: SGColors.primary, fontWeight: FontWeight.w700)),
+                child: Text(
+                  s.fullName.isNotEmpty ? s.fullName[0].toUpperCase() : '?',
+                  style: const TextStyle(color: SGColors.primary, fontWeight: FontWeight.w700),
+                ),
               ),
               title: Text(s.fullName, style: const TextStyle(fontWeight: FontWeight.w600)),
-              subtitle: Text('ID: ${s.studentCode}'),
+              subtitle: Text('ID: ${s.studentCode} • $avgText'),
               trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                IconButton(icon: const Icon(Icons.edit_outlined), onPressed: () => _edit(s)),
-                IconButton(icon: const Icon(Icons.delete_outline, color: SGColors.wrong), onPressed: () => _delete(s)),
+                IconButton(
+                  tooltip: 'Edit student',
+                  icon: const Icon(Icons.edit_outlined),
+                  onPressed: () => _edit(s),
+                ),
+                IconButton(
+                  tooltip: 'Delete student',
+                  icon: const Icon(Icons.delete_outline, color: SGColors.wrong),
+                  onPressed: () => _delete(s),
+                ),
               ]),
             ),
           );

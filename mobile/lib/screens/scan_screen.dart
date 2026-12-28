@@ -11,18 +11,19 @@ import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/mode_indicator.dart';
 import 'pi_settings_screen.dart';
-import 'processing_screen.dart';
+import 'student_profile_screen.dart';
 
-/// Capture a bubble sheet with the phone camera (or pick from gallery),
-/// read the sheet locally and queue written responses for remote grading.
+/// Multi-page personalized exam scanner.
 ///
-/// Hardware integration: when the Raspberry Pi reports PAPER_DETECTED and
-/// auto-capture is enabled (and an exam is selected and the camera is
-/// ready) the photo is taken automatically. Otherwise the user is notified
-/// and captures manually. Manual capture always works, even offline.
+/// Decodes the page's student QR code (name, ID, exam, page, token) offline via OpenCV,
+/// grades MCQ bubbles offline (marking double/ambiguous marks 0 for teacher review),
+/// and queues written/essay crops for remote AI grading.
+///
+/// Optional Raspberry Pi control: when connected, shows paper/light state, provides
+/// quick LED control, and supports auto-capture on PAPER_DETECTED. Continues working
+/// seamlessly in Mobile-Only Mode if the Pi is disabled or disconnects.
 class ScanScreen extends StatefulWidget {
-  const ScanScreen({super.key, this.integrated = false});
-  final bool integrated;
+  const ScanScreen({super.key});
 
   @override
   State<ScanScreen> createState() => _ScanScreenState();
@@ -33,24 +34,17 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   String? _camError;
   bool _camInitializing = false;
 
-  List<Exam> _exams = [];
-  List<Student> _students = [];
-  Exam? _exam;
-  Student? _student; // null -> read Student ID bubbles from the sheet
-  String? _loadError;
-
   File? _captured;
-  bool _uploading = false;
-  String? _uploadError;
+  bool _processing = false;
+  String? _scanError;
+  Map<String, dynamic>? _lastSaved;
   StreamSubscription? _hwSub;
   Timer? _pendingCapture;
-  String _source = 'manual'; // manual | auto | gallery
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    if (!widget.integrated) _loadLists();
     _initCamera();
     _hwSub = services.pi.events.listen(_onHardwareEvent);
     services.pi.addListener(_refresh);
@@ -67,8 +61,12 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   }
 
   void _refresh() {
-    if (!services.pi.connected || !services.pi.paperPresent) _pendingCapture?.cancel();
-    if (mounted) setState(() {});
+    if (!services.pi.connected || !services.pi.paperPresent) {
+      _pendingCapture?.cancel();
+    }
+    if (mounted) {
+      setState(() {});
+    }
   }
 
   @override
@@ -79,7 +77,9 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       if (cam != null && cam.value.isInitialized) {
         _cam = null;
         cam.dispose();
-        if (mounted) setState(() {});
+        if (mounted) {
+          setState(() {});
+        }
       }
     } else if (state == AppLifecycleState.resumed && _cam == null && _captured == null) {
       _initCamera();
@@ -87,96 +87,127 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   }
 
   ResolutionPreset get _preset {
-    if (widget.integrated) return ResolutionPreset.veryHigh;
     switch (services.settings.cameraResolution) {
       case 'medium':
         return ResolutionPreset.medium;
-      case 'veryHigh':
-        return ResolutionPreset.veryHigh;
-      default:
+      case 'high':
         return ResolutionPreset.high;
+      default:
+        return ResolutionPreset.veryHigh;
+    }
+  }
+
+  Future<CameraController> _openBackCamera(CameraDescription back, ResolutionPreset preset) async {
+    final ctrl = CameraController(
+      back,
+      preset,
+      enableAudio: false,
+      imageFormatGroup: ImageFormatGroup.jpeg,
+    );
+    try {
+      await ctrl.initialize();
+      return ctrl;
+    } catch (_) {
+      await ctrl.dispose();
+      rethrow;
     }
   }
 
   Future<void> _initCamera() async {
-    if (_camInitializing) return;
+    if (_camInitializing) {
+      return;
+    }
     setState(() {
       _camInitializing = true;
       _camError = null;
     });
     try {
       final cams = await availableCameras();
-      if (cams.isEmpty) throw CameraException('NoCamera', 'No camera found on this device');
-      final back = cams.firstWhere((c) => c.lensDirection == CameraLensDirection.back, orElse: () => cams.first);
-      final ctrl = CameraController(back, _preset, enableAudio: false, imageFormatGroup: ImageFormatGroup.jpeg);
-      await ctrl.initialize(); // triggers the Android runtime CAMERA permission prompt
-      await ctrl.setFlashMode(services.settings.flash ? FlashMode.torch : FlashMode.off).catchError((_) {});
+      if (cams.isEmpty) {
+        throw CameraException('NoCamera', 'No camera found on this device');
+      }
+      final back = cams.firstWhere(
+        (c) => c.lensDirection == CameraLensDirection.back,
+        orElse: () => cams.first,
+      );
+      CameraController ctrl;
+      try {
+        ctrl = await _openBackCamera(back, _preset);
+      } on CameraException catch (e) {
+        final denied = e.code.contains('AccessDenied') || e.code.contains('Permission');
+        if (denied || _preset == ResolutionPreset.high) {
+          rethrow;
+        }
+        // Fallback to high resolution if a device rejects veryHigh.
+        ctrl = await _openBackCamera(back, ResolutionPreset.high);
+      }
+      await ctrl
+          .setFlashMode(services.settings.flash ? FlashMode.torch : FlashMode.off)
+          .catchError((_) {});
       if (!mounted) {
         await ctrl.dispose();
         return;
       }
       setState(() => _cam = ctrl);
     } on CameraException catch (e) {
-      if (!mounted) return;
+      if (!mounted) {
+        return;
+      }
       final denied = e.code.contains('AccessDenied') || e.code.contains('Permission');
       setState(() => _camError = denied
           ? 'Camera permission denied. Enable it in Android Settings > Apps > SmartGrade > Permissions, '
               'or pick an image from the gallery.'
           : 'Camera error: ${e.description ?? e.code}');
     } catch (e) {
-      if (mounted) setState(() => _camError = 'Camera error: $e');
+      if (mounted) {
+        setState(() => _camError = 'Camera error: $e');
+      }
     } finally {
-      if (mounted) setState(() => _camInitializing = false);
+      if (mounted) {
+        setState(() => _camInitializing = false);
+      }
     }
   }
 
-  Future<void> _loadLists() async {
-    try {
-      final exams = await services.repo.exams();
-      final students = await services.repo.students();
-      if (!mounted) return;
-      setState(() {
-        _exams = exams.where((e) => e.hasAnswerKey).toList();
-        _students = students;
-        _loadError = null;
-        if (_exam != null) _exam = _exams.where((e) => e.id == _exam!.id).firstOrNull;
-        _exam ??= _exams.isNotEmpty ? _exams.first : null;
-      });
-    } catch (e) {
-      if (mounted) setState(() => _loadError = e.toString());
-    }
-  }
-
-  bool get _cameraReady => _cam != null && _cam!.value.isInitialized && !_cam!.value.isTakingPicture;
+  bool get _cameraReady =>
+      _cam != null && _cam!.value.isInitialized && !_cam!.value.isTakingPicture;
 
   void _onHardwareEvent(Map<String, dynamic> ev) {
-    if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+    if (!mounted || ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
     switch (ev['event']) {
       case 'PAPER_DETECTED':
-        if (!widget.integrated && _exam == null) {
-          showSnack(context, 'Paper detected - select an exam first.', color: SGColors.review);
-        } else if (_uploading || _captured != null) {
-          // busy with a previous sheet
+        if (_processing || _captured != null) {
+          // busy with a previous page
         } else if (!_cameraReady) {
           showSnack(context, 'Paper detected but the camera is not ready.', color: SGColors.review);
         } else if (services.settings.autoCapture) {
           _pendingCapture?.cancel();
           _pendingCapture = Timer(const Duration(milliseconds: 700), () {
-            if (mounted && ModalRoute.of(context)?.isCurrent == true &&
+            if (mounted &&
+                ModalRoute.of(context)?.isCurrent == true &&
                 WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
-                services.pi.connected && services.pi.paperPresent && services.settings.autoCapture &&
-                !_uploading && _cameraReady && _captured == null) {
-              _capture(autoUpload: true);
+                services.pi.connected &&
+                services.pi.paperPresent &&
+                services.settings.autoCapture &&
+                !_processing &&
+                _cameraReady &&
+                _captured == null) {
+              _capture(autoProcess: true);
             }
           });
         } else {
-          showSnack(context, 'Paper detected - tap the capture button.');
+          showSnack(context, 'Paper detected — tap the capture button.');
         }
         break;
       case 'LIGHT_STATUS':
         if (ev['status'] == 'LOW_LIGHT') {
-          showSnack(context, 'Low light detected - the LED has been switched ${ev['led'] == true ? 'ON' : 'OFF'}.',
-              color: SGColors.review);
+          showSnack(
+            context,
+            'Low light detected — Pi LED switched ${ev['led'] == true ? 'ON' : 'OFF'}.',
+            color: SGColors.review,
+          );
         }
         break;
       case 'PAPER_REMOVED':
@@ -184,20 +215,27 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _capture({bool autoUpload = false}) async {
+  Future<void> _capture({bool autoProcess = false}) async {
     _pendingCapture?.cancel();
-    if (!_cameraReady || _uploading || _captured != null) return;
+    if (!_cameraReady || _processing || _captured != null) {
+      return;
+    }
     try {
       final x = await _cam!.takePicture();
-      if (!mounted) return;
+      if (!mounted) {
+        return;
+      }
       setState(() {
         _captured = File(x.path);
-        _uploadError = null;
-        _source = autoUpload ? 'auto' : 'manual';
+        _scanError = null;
       });
-      if (autoUpload) _upload();
+      if (autoProcess) {
+        await _processPage();
+      }
     } on CameraException catch (e) {
-      if (mounted) showSnack(context, 'Capture failed: ${e.description ?? e.code}', error: true);
+      if (mounted) {
+        showSnack(context, 'Capture failed: ${e.description ?? e.code}', error: true);
+      }
     }
   }
 
@@ -209,161 +247,229 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
         maxHeight: 3200,
         imageQuality: 96,
       );
-      if (x == null || !mounted) return;
+      if (x == null || !mounted) {
+        return;
+      }
       setState(() {
         _captured = File(x.path);
-        _uploadError = null;
-        _source = 'gallery';
+        _scanError = null;
       });
     } catch (e) {
-      if (mounted) showSnack(context, 'Could not open gallery: $e', error: true);
+      if (mounted) {
+        showSnack(context, 'Could not open gallery: $e', error: true);
+      }
     }
   }
 
   void _retake() {
     setState(() {
       _captured = null;
-      _uploadError = null;
+      _scanError = null;
     });
-    if (_cam == null) _initCamera();
+    if (_cam == null) {
+      _initCamera();
+    }
   }
 
-  /// Hands the photo to the on-device pipeline (OMR Processing screen).
-  /// Independent of the Raspberry Pi: a disconnect during processing has no effect.
-  Future<void> _upload() async {
+  Future<void> _processPage() async {
     final img = _captured;
-    if (img == null || _uploading) return;
-    if (widget.integrated) {
-      setState(() => _uploading = true);
-      try {
-        final copy = await services.papers.scan(img.path);
-        unawaited(services.papers.sync());
-        if (!mounted) return;
-        showSnack(context, '${copy["full_name"]} • ${copy["title"]} • Page ${copy["page"] + 1} saved');
-        _retake();
-      } catch (e) {
-        if (mounted) setState(() => _uploadError = e.toString());
-      } finally {
-        if (mounted) setState(() => _uploading = false);
+    if (img == null || _processing) {
+      return;
+    }
+    setState(() {
+      _processing = true;
+      _scanError = null;
+    });
+    try {
+      final saved = await services.papers.scan(img.path);
+      unawaited(services.papers.sync());
+      if (!mounted) {
+        return;
       }
-      return;
+      setState(() => _lastSaved = saved);
+      final missing = (saved['missing_pages'] as List).cast<int>();
+      final reviewCount = (saved['mcq_needs_review'] as int?) ?? 0;
+      showSnack(
+        context,
+        '${saved["full_name"]} (${saved["student_code"]}) • Page ${(saved["page"] as int) + 1}/${saved["total_pages"]} saved'
+        '${reviewCount > 0 ? ' • $reviewCount MCQ review' : ''}'
+        '${missing.isEmpty ? ' • Complete' : ' • Missing p.${missing.join(",")}' }',
+        color: reviewCount > 0 ? SGColors.review : SGColors.correct,
+      );
+      _retake();
+    } catch (e) {
+      if (mounted) {
+        setState(() => _scanError = e.toString());
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _processing = false);
+      }
     }
-    if (!widget.integrated && _exam == null) {
-      showSnack(context, 'Select an exam first.', error: true);
-      return;
-    }
-    setState(() => _uploading = true);
-    // Release the camera while processing to save memory/battery.
-    final cam = _cam;
-    _cam = null;
-    await cam?.dispose();
-    if (!mounted) return;
-    await Navigator.push(
+  }
+
+  void _togglePiLed() {
+    final next = services.pi.led ? 'LED_OFF' : 'LED_ON';
+    final ok = services.pi.sendCommand(next);
+    showSnack(
       context,
-      MaterialPageRoute(
-        builder: (_) => ProcessingScreen(image: img, exam: _exam!, studentId: _student?.id, source: _source),
-      ),
+      ok ? 'Sent $next to Raspberry Pi' : 'Raspberry Pi not connected',
+      error: !ok,
     );
-    if (!mounted) return;
-    setState(() => _uploading = false);
-    _retake();
   }
 
   @override
   Widget build(BuildContext context) {
     return Column(children: [
-      _selectors(),
+      _header(),
+      if (_lastSaved != null) _lastSavedBanner(_lastSaved!),
       Expanded(child: _preview()),
       _actions(),
     ]);
   }
 
-  Widget _selectors() {
-    if (_loadError != null) {
-      return Padding(
-        padding: const EdgeInsets.all(12),
-        child: SGCard(
-          color: SGColors.tint(SGColors.wrong, 0.08),
-          child: Row(children: [
-            const Icon(Icons.error_outline, color: SGColors.wrong),
-            const SizedBox(width: 8),
-            Expanded(child: Text(_loadError!, maxLines: 3, overflow: TextOverflow.ellipsis)),
-            IconButton(onPressed: _loadLists, icon: const Icon(Icons.refresh)),
-          ]),
-        ),
-      );
-    }
+  Widget _header() {
     final hw = services.pi;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
-      child: Column(children: [
-        if (widget.integrated)
-          const Text('Scan the QR code and all four corner squares.')
-        else ...[
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Frame the student QR code and all 4 black corner squares. Scan pages in any order.',
+            style: TextStyle(fontSize: 12, color: Colors.black54),
+          ),
+          const SizedBox(height: 6),
           Row(children: [
-            Expanded(
-              child: DropdownButtonFormField<int>(
-                isExpanded: true,
-                value: _exam?.id,
-                decoration: sgInput('Exam', icon: Icons.assignment),
-                hint: Text(_exams.isEmpty ? 'No exam with answer key' : 'Select exam'),
-                items: [
-                  for (final e in _exams)
-                    DropdownMenuItem(
-                        value: e.id, child: Text('${e.title} (${e.totalQuestions}Q)', overflow: TextOverflow.ellipsis)),
-                ],
-                onChanged: _uploading ? null : (id) => setState(() => _exam = _exams.firstWhere((e) => e.id == id)),
+            Flexible(
+              child: ModeIndicator(
+                compact: hw.connected,
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const PiSettingsScreen()),
+                ),
               ),
             ),
-          ]),
-          const SizedBox(height: 8),
-          DropdownButtonFormField<int>(
-            isExpanded: true,
-            value: _student?.id ?? -1,
-            decoration: sgInput('Student', icon: Icons.person),
-            items: [
-              const DropdownMenuItem(value: -1, child: Text('Read Student ID from sheet')),
-              for (final s in _students)
-                DropdownMenuItem(
-                    value: s.id, child: Text('${s.fullName} (${s.studentCode})', overflow: TextOverflow.ellipsis)),
+            const SizedBox(width: 6),
+            if (hw.connected) ...[
+              _statusChip(
+                hw.paperPresent ? 'Paper' : 'No paper',
+                hw.paperPresent ? SGColors.correct : SGColors.unanswered,
+                Icons.description,
+              ),
+              const SizedBox(width: 6),
+              _statusChip(
+                hw.light == 'LOW_LIGHT' ? 'Low light' : 'Light OK',
+                hw.light == 'LOW_LIGHT' ? SGColors.review : SGColors.correct,
+                Icons.light_mode,
+              ),
+              const SizedBox(width: 4),
+              InkWell(
+                onTap: _togglePiLed,
+                borderRadius: BorderRadius.circular(20),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: SGColors.tint(hw.led ? SGColors.review : SGColors.primary, 0.14),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(
+                      hw.led ? Icons.lightbulb : Icons.lightbulb_outline,
+                      size: 14,
+                      color: hw.led ? SGColors.review : SGColors.primary,
+                    ),
+                    const SizedBox(width: 3),
+                    Text(
+                      hw.led ? 'LED ON' : 'LED',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: hw.led ? SGColors.review : SGColors.primary,
+                      ),
+                    ),
+                  ]),
+                ),
+              ),
             ],
-            onChanged: _uploading
-                ? null
-                : (id) => setState(() => _student = id == -1 ? null : _students.firstWhere((s) => s.id == id)),
-          ),
+            const Spacer(),
+            if (services.settings.autoCapture && hw.connected)
+              const Text(
+                'AUTO',
+                style: TextStyle(fontSize: 11, color: SGColors.primary, fontWeight: FontWeight.w700),
+              ),
+          ]),
         ],
-        const SizedBox(height: 6),
-        Row(children: [
-          Flexible(
-            child: ModeIndicator(
-              compact: hw.connected,
-              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PiSettingsScreen())),
+      ),
+    );
+  }
+
+  Widget _lastSavedBanner(Map<String, dynamic> saved) {
+    final missing = (saved['missing_pages'] as List).cast<int>();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 2),
+      child: SGCard(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        color: SGColors.tint(SGColors.correct, 0.08),
+        child: Row(children: [
+          const Icon(Icons.qr_code_2, color: SGColors.correct, size: 20),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${saved["full_name"]} (${saved["student_code"]}) • Page ${(saved["page"] as int) + 1}/${saved["total_pages"]}',
+                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12),
+                  overflow: TextOverflow.ellipsis,
+                ),
+                Text(
+                  missing.isEmpty
+                      ? '${saved["title"]} — all pages scanned'
+                      : '${saved["title"]} — missing page(s): ${missing.join(", ")}',
+                  style: const TextStyle(fontSize: 11, color: Colors.black54),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
             ),
           ),
-          const SizedBox(width: 6),
-          if (hw.connected) ...[
-            _statusChip(hw.paperPresent ? 'Paper in place' : 'No paper',
-                hw.paperPresent ? SGColors.correct : SGColors.unanswered, Icons.description),
-            const SizedBox(width: 6),
-            _statusChip(hw.light == 'LOW_LIGHT' ? 'Low light${hw.led ? ' (LED on)' : ''}' : 'Light OK',
-                hw.light == 'LOW_LIGHT' ? SGColors.review : SGColors.correct, Icons.light_mode),
-          ],
-          const Spacer(),
-          if (services.settings.autoCapture && hw.connected)
-            const Text('AUTO', style: TextStyle(fontSize: 11, color: SGColors.primary, fontWeight: FontWeight.w700)),
+          TextButton(
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => StudentProfileScreen(
+                  student: Student(
+                    id: saved['student'] as int,
+                    studentCode: saved['student_code'] as String,
+                    fullName: saved['full_name'] as String,
+                  ),
+                ),
+              ),
+            ),
+            child: const Text('History'),
+          ),
         ]),
-      ]),
+      ),
     );
   }
 
   Widget _statusChip(String label, Color color, IconData icon) => Flexible(
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-          decoration: BoxDecoration(color: SGColors.tint(color, 0.12), borderRadius: BorderRadius.circular(20)),
+          decoration: BoxDecoration(
+            color: SGColors.tint(color, 0.12),
+            borderRadius: BorderRadius.circular(20),
+          ),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             Icon(icon, size: 14, color: color),
             const SizedBox(width: 4),
-            Flexible(child: Text(label, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: color))),
+            Flexible(
+              child: Text(
+                label,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 11, color: color),
+              ),
+            ),
           ]),
         ),
       );
@@ -384,8 +490,11 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
           left: 0,
           right: 0,
           bottom: 8,
-          child: Text('Fit the 4 black corner squares inside the frame',
-              textAlign: TextAlign.center, style: TextStyle(color: Colors.white, shadows: [Shadow(blurRadius: 4)])),
+          child: Text(
+            'Fit the 4 black corner squares & QR code inside the frame',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: Colors.white, shadows: [Shadow(blurRadius: 4)]),
+          ),
         ),
       ]);
     } else if (_camError != null) {
@@ -414,14 +523,14 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       clipBehavior: Clip.antiAlias,
       child: Stack(fit: StackFit.expand, children: [
         child,
-        if (_uploading)
+        if (_processing)
           Container(
             color: Colors.black54,
-            child: Center(
+            child: const Center(
               child: Column(mainAxisSize: MainAxisSize.min, children: [
-                const CircularProgressIndicator(color: SGColors.secondary),
-                const SizedBox(height: 12),
-                const Text('Processing on this phone...', style: TextStyle(color: Colors.white)),
+                CircularProgressIndicator(color: SGColors.secondary),
+                SizedBox(height: 12),
+                Text('Reading QR & grading MCQs offline…', style: TextStyle(color: Colors.white)),
               ]),
             ),
           ),
@@ -435,23 +544,25 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          if (_uploadError != null)
+          if (_scanError != null)
             Container(
               width: double.infinity,
               margin: const EdgeInsets.only(bottom: 8),
               padding: const EdgeInsets.all(10),
-              decoration:
-                  BoxDecoration(color: SGColors.tint(SGColors.wrong, 0.1), borderRadius: BorderRadius.circular(12)),
-              child: Text(_uploadError!, style: const TextStyle(color: SGColors.wrong)),
+              decoration: BoxDecoration(
+                color: SGColors.tint(SGColors.wrong, 0.1),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Text(_scanError!, style: const TextStyle(color: SGColors.wrong)),
             ),
-          if (_uploading) const LinearProgressIndicator(),
+          if (_processing) const LinearProgressIndicator(),
           const SizedBox(height: 6),
           if (_captured == null)
             Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
               IconButton.filledTonal(
                 iconSize: 28,
                 tooltip: 'Pick from gallery',
-                onPressed: _uploading ? null : _pickGallery,
+                onPressed: _processing ? null : _pickGallery,
                 icon: const Icon(Icons.photo_library_outlined),
               ),
               SizedBox(
@@ -465,11 +576,14 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
               ),
               IconButton.filledTonal(
                 iconSize: 28,
-                tooltip: widget.integrated ? 'Raspberry Pi settings' : 'Reload exams & students',
-                onPressed: _uploading ? null : widget.integrated
-                    ? () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PiSettingsScreen()))
-                    : _loadLists,
-                icon: Icon(widget.integrated ? Icons.settings_remote : Icons.refresh),
+                tooltip: 'Raspberry Pi settings',
+                onPressed: _processing
+                    ? null
+                    : () => Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (_) => const PiSettingsScreen()),
+                        ),
+                icon: const Icon(Icons.settings_remote),
               ),
             ])
           else
@@ -477,7 +591,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
               Expanded(
                 child: OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(50)),
-                  onPressed: _uploading ? null : _retake,
+                  onPressed: _processing ? null : _retake,
                   icon: const Icon(Icons.replay),
                   label: const Text('Retake'),
                 ),
@@ -487,9 +601,9 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                 flex: 2,
                 child: FilledButton.icon(
                   style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
-                  onPressed: _uploading || (!widget.integrated && _exam == null) ? null : _upload,
-                  icon: const Icon(Icons.cloud_upload),
-                  label: Text(widget.integrated ? 'Save page' : 'Grade sheet'),
+                  onPressed: _processing ? null : _processPage,
+                  icon: const Icon(Icons.qr_code_scanner),
+                  label: const Text('Scan & grade page'),
                 ),
               ),
             ]),

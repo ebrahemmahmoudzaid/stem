@@ -1,8 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Network: talk to the SmartGrade backend on the local Wi-Fi -->
+    <!-- Network: optional local Wi-Fi Raspberry Pi WebSocket + HTTPS remote AI essay grading -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <!-- Camera: capture bubble sheets (runtime permission requested by the camera plugin) -->
+    <!-- Camera: capture personalized QR exam pages (runtime permission requested by the camera plugin) -->
     <uses-permission android:name="android.permission.CAMERA" />
     <!-- Gallery picking on Android 12 and lower (Android 13+ uses the system photo picker) -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />

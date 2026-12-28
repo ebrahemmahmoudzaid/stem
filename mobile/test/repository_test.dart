@@ -1,8 +1,10 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:smartgrade/data/repository.dart';
-import 'package:smartgrade/grading/grading_service.dart';
+import 'package:smartgrade/papers/layout.dart';
+import 'package:smartgrade/papers/store.dart';
 
 import 'helpers.dart';
 
@@ -26,70 +28,94 @@ void main() {
     await db.close();
   });
 
-  test('exams + answer key validation; shrinking exam trims key', () async {
-    final (repo, db) = await openRepo('${tmp.path}/b.db');
-    await expectLater(repo.saveExam(body: {'title': 'x', 'total_questions': 101}), throwsA(isA<RepoException>()));
-    await expectLater(repo.saveExam(body: {'title': 'x', 'total_questions': 5, 'choices_count': 5}), throwsA(isA<RepoException>()));
-    final e = await repo.saveExam(body: {'title': 'Quiz', 'subject': 'Sci', 'total_questions': 4, 'choices_count': 3});
-    expect(e.hasAnswerKey, isFalse);
-    await expectLater(repo.saveAnswerKey(e.id, {1: 'A', 2: 'B', 3: 'C', 4: 'D'}), throwsA(isA<RepoException>())); // D invalid
-    await expectLater(repo.saveAnswerKey(e.id, {1: 'A', 2: 'B'}), throwsA(isA<RepoException>())); // missing
-    await repo.saveAnswerKey(e.id, {1: 'a', 2: 'B', 3: 'C', 4: 'A'});
-    expect(await repo.answerKey(e.id), {1: 'A', 2: 'B', 3: 'C', 4: 'A'});
-    expect((await repo.examById(e.id))!.hasAnswerKey, isTrue);
-    await repo.saveExam(id: e.id, body: {'title': 'Quiz', 'total_questions': 2, 'choices_count': 3});
-    expect(await repo.answerKey(e.id), {1: 'A', 2: 'B'});
-    await db.close();
-  });
-
-  test('SCENARIO 9: data persists after closing and reopening the database (app restart)', () async {
+  test('student history, performance analytics, MCQ review queue & persistence across restart', () async {
     final path = '${tmp.path}/persist.db';
     var (repo, db) = await openRepo(path);
     final st = await repo.createStudent('202401', 'Sara Ahmed');
-    final ex = await repo.saveExam(body: {'title': 'Math', 'total_questions': 3, 'choices_count': 4});
-    await repo.saveAnswerKey(ex.id, {1: 'A', 2: 'B', 3: 'C'});
-    final g = grade(const [
-      ExtractedAnswer(1, 'A'),
-      ExtractedAnswer(2, null, status: 'multiple', confidence: 0.9, marked: ['A', 'B']),
-      ExtractedAnswer(3, 'D'),
-    ], await repo.answerKey(ex.id), 3);
-    final subId = await repo.saveSubmission(studentId: st.id, examId: ex.id, result: g, imagePath: '/img.jpg');
-    await db.close(); // "app closed"
+    final questions = <RowData>[
+      {
+        'kind': 'Choice',
+        'prompt': 'What is 2 + 2?',
+        'options': ['3', '4', '5'],
+        'answer': 'B',
+        'marks': 2,
+        'rubric': <RowData>[],
+      },
+      {
+        'kind': 'Choice',
+        'prompt': 'Which is even?',
+        'options': ['3', '6'],
+        'answer': 'B',
+        'marks': 2,
+        'rubric': <RowData>[],
+      },
+      {
+        'kind': 'Essay',
+        'prompt': 'Explain prime numbers.',
+        'options': <String>[],
+        'answer': 'Only divisible by 1 and itself.',
+        'marks': 6,
+        'rubric': [
+          {'label': 'Definition', 'points': 6},
+        ],
+        'extra': 0,
+      },
+    ];
+    final store = PaperStore(
+      db,
+      request: (route, body) async => {
+        'transcript': 'Divisible only by 1 and itself',
+        'points': [5],
+        'explanation': 'Clear explanation',
+        'model': 'test-ai',
+      },
+    );
+    final paperId = await store.publish('Unit 1 Quiz', 'Mathematics', questions, [st.id]);
+    final paper = (await store.paperById(paperId))!;
+    final copyRows = await store.copies(paperId);
+    expect(copyRows.length, 1);
 
-    (repo, db) = await openRepo(path); // "app reopened"
-    expect((await repo.students()).single.fullName, 'Sara Ahmed');
-    expect((await repo.exams()).single.hasAnswerKey, isTrue);
-    final r = await repo.result(subId);
-    expect([r.correct, r.wrong, r.review, r.unanswered], [1, 1, 1, 0]);
-    expect(r.answers[1].status, 'needs_review');
-    expect(r.answers[1].selectedAnswer, 'A/B');
-    expect(r.imagePath, '/img.jpg');
+    // Q0 correct (2/2), Q1 double/ambiguous mark (0/2, needs_review), Q2 written (queued for AI).
+    await store.record({...paper, ...copyRows.single}, [
+      {'q': 0, 'crop': Uint8List.fromList([1]), 'mark': 'B'},
+      {'q': 1, 'crop': Uint8List.fromList([2]), 'mark': '?'},
+      {'q': 2, 'crop': Uint8List.fromList([3])},
+    ]);
+    await store.sync();
+    await db.close(); // simulate app restart
 
-    // manual review is persisted too
-    await repo.overrideAnswer(subId, 2, 'b');
-    await db.close();
     (repo, db) = await openRepo(path);
-    final after = await repo.result(subId);
-    expect(after.answers[1].status, 'correct');
-    expect(after.answers[1].manuallyReviewed, isTrue);
-    expect([after.correct, after.review, after.percentage], [2, 0, 66.67]);
-    final stats = await repo.stats();
-    expect([stats.totalStudents, stats.totalExams, stats.totalSubmissions, stats.pendingReview], [1, 1, 1, 0]);
-    await db.close();
-  });
+    final reopenedStore = PaperStore(db);
+    final pendingMcqs = await repo.pendingMcqReviews();
+    expect(pendingMcqs.length, 1);
+    expect(pendingMcqs.single.questionIndex, 1);
 
-  test('override validation and cascade delete', () async {
-    final (repo, db) = await openRepo('${tmp.path}/c.db');
-    final st = await repo.createStudent('1', 'A');
-    final ex = await repo.saveExam(body: {'title': 'T', 'total_questions': 1, 'choices_count': 2});
-    await repo.saveAnswerKey(ex.id, {1: 'A'});
-    final id = await repo.saveSubmission(
-        studentId: st.id, examId: ex.id, result: grade(const [ExtractedAnswer(1, 'A')], {1: 'A'}, 1), imagePath: '');
-    await expectLater(repo.overrideAnswer(id, 1, 'C'), throwsA(isA<RepoException>())); // only A-B
-    await expectLater(repo.overrideAnswer(id, 9, 'A'), throwsA(isA<RepoException>()));
-    await repo.deleteExam(ex.id);
-    expect(await repo.results(), isEmpty);
-    expect(await db.query('student_answers'), isEmpty);
+    final statsBefore = await repo.stats();
+    expect(statsBefore.totalStudents, 1);
+    expect(statsBefore.totalExams, 1);
+    expect(statsBefore.pendingMcqReview, 1);
+    expect(statsBefore.pendingAi, 0);
+
+    // Resolve double/ambiguous MCQ -> B (correct, +2 marks); essays stay AI-only.
+    await reopenedStore.resolveMcqReview(paperId, st.id, 1, 'B');
+    expect(await repo.pendingMcqReviews(), isEmpty);
+
+    final perf = await repo.studentPerformance(st.id);
+    expect(perf.assignedExams, 1);
+    expect(perf.completedExams, 1);
+    expect(perf.overallAverage, 90.0); // (2 + 2 + 5) / 10 = 90%
+    expect(perf.mcqAverage, 100.0); // 4 / 4
+    expect(perf.essayAverage, 83.33); // 5 / 6
+    expect(perf.subjects.single.subject, 'Mathematics');
+    expect(perf.history.single.status, 'complete');
+
+    final summaries = await repo.studentSummaries();
+    expect(summaries.single.averagePercentage, 90.0);
+
+    // Deleting the student cascades to copies, responses, and grades.
+    await repo.deleteStudent(st.id);
+    expect(await db.query('copies'), isEmpty);
+    expect(await db.query('grades'), isEmpty);
     await db.close();
   });
 }

@@ -1,89 +1,34 @@
-# SmartGrade architecture (v2: mobile-first, offline-first)
+# SmartGrade Architecture
 
 ```
-Flutter Android app  =  main application + processing + database + grading
-Raspberry Pi Zero W  =  optional hardware accessory (paper, light, LED)
-FastAPI              =  optional future synchronization backend
+Flutter Android App  =  offline SQLite DB + PDF generator + OpenCV QR/MCQ reader + AI essay queue
+Raspberry Pi Zero W  =  optional local Wi-Fi accessory (paper sensor, light sensor, LED control)
+Remote AI Service    =  stateless HTTPS FastAPI proxy (backend/app/remote_ai.py) for essay grading & drafting
 ```
 
-## On the phone
+## On the Android phone
 
-```
-Camera / gallery
-   │  (photo copied into app storage FIRST: never lost, even if a later step fails)
-   ▼
-ScanPipeline (lib/scan/scan_pipeline.dart)
-   ├─► NativeOmrProcessor ──MethodChannel "smartgrade/omr"──► MainActivity.kt ──► OmrEngine.java (OpenCV Android SDK)
-   │        background thread · returns answers, IDs, confidences, rectified preview
-   ├─► grade()  (lib/grading/grading_service.dart)
-   └─► LocalRepository → SQLite (lib/data/)
-             students · exams · answer_keys · submissions · student_answers (+ manual review flag)
-
-PiConnectionManager (optional) ──WebSocket──► Raspberry Pi :8765
-   connection timeout · heartbeat watchdog · auto-retry · OperatingMode
-```
-
-### OMR engine on Android: why the OpenCV Android SDK
-* The official **`org.opencv:opencv` AAR from Maven Central** is a prebuilt native library. Gradle downloads it
-  with no CMake, NDK or compilation step.
-* A Flutter OpenCV plugin (`opencv_dart`) was tried first. It **compiles OpenCV from source** during the
-  build, which is slow and fragile on Windows, so it was dropped.
-* `OmrEngine.java` uses only `org.opencv.core/imgproc/imgcodecs`. That API is identical on a desktop JVM, so
-  the **exact file shipped in the APK is tested on desktop** (`backend/tests/test_android_omr_parity.py`)
-  against the Python reference engine.
-
-### Shared template (one coordinate system)
-`backend/app/services/sheet_template.py` is the single source of truth.
-* The PDF generator imports it.
-* The Python OMR engine imports it.
-* `scripts/export_template.py` generates `SheetTemplate.java` from it. A test fails if the generated file is
-  stale.
-
-### OMR pipeline (identical in Java and Python)
-1. Grayscale. Otsu inverse threshold to find solid, square, dark blobs (area, aspect, solidity and polygon
-   checks).
-2. Pick the 4 outermost markers. If the marker quad is landscape, rotate the corner order by 90°.
-3. Perspective-warp to template space (5 px/mm). If the dark header band is at the bottom, rotate 180°.
-4. Gaussian blur, then adaptive mean threshold. For each bubble, the dark-pixel ratio inside 72 % of the
-   radius.
-5. Classify each bubble as `empty` (≤ 0.20), `filled` (≥ 0.60) or `partial` (in between), with a confidence.
-6. Per question:
-   * 1 filled and 0 partial → `answered`
-   * ≥ 2 filled → `multiple`
-   * any partial → `needs_review`
-   * otherwise `blank`
-7. Student ID and Exam ID: per column, one bubble must be ≥ 0.60 **and** ≥ 0.30 darker than the runner-up.
-8. Marks beyond the exam's question count produce a warning.
-
-### Grading
-`multiple`, `needs_review` and confidence below 0.55 → **Needs Review**. These are never counted as correct.
-`percentage = correct / total × 100`. A teacher's review sets the real answer, recomputes the score, and is
-stored with `manually_reviewed = 1`.
-
-### SQLite schema (on the phone)
-```
-students(id, student_code UNIQUE, full_name, created_at)
-exams(id, title, subject, description, total_questions 1..100, choices_count 2..4, created_at)
-answer_keys(id, exam_id→exams CASCADE, question_number, correct_answer)   UNIQUE(exam_id, question_number)
-submissions(id, student_id→students CASCADE, exam_id→exams CASCADE, image_path, preview_path,
-            total_questions, correct_count, wrong_count, unanswered_count, review_count, percentage,
-            warnings, source[manual|auto|gallery], created_at)
-student_answers(id, submission_id→submissions CASCADE, question_number, selected_answer, correct_answer,
-                status, confidence, manually_reviewed)
-```
-
-### Screens
-Splash · Dashboard (stats, mode banner, pending reviews) · Students · Exams · Answer Key · Scan (camera,
-gallery, exam/student, Pi status, auto-capture) · OMR Processing (step-by-step, retry) · Result (score, bars,
-per-question review, tap a question to correct it, captured and rectified images) · Scan History ·
-Manual Review queue · Raspberry Pi settings · App settings (engine status, camera, optional sync URL).
-
-## Raspberry Pi (optional)
-Responsibilities: paper presence (HC-SR04), ambient light (LDR + MCP3008 or a digital module), LED on when
-dark, and sending events. It does **no** OMR, grading, database or ML work. It runs a WebSocket server on
-port 8765 (`hardware/smartgrade_events.EventServer`). See `hardware_integration.md`.
-
-## FastAPI backend (optional)
-Kept unchanged for future sync, cloud backup, multi-device access and administration. It also holds the
-reference Python OMR engine used for parity testing and the experimental ML classifier. The app never
-calls it.
+1. **Offline SQLite database (`mobile/lib/data/database.dart`, version 3):**
+   - `students(id, student_code UNIQUE, full_name, created_at)`
+   - `bank(id, subject, question)`
+   - `papers(id, title, subject, questions, layout, created_at)`
+   - `copies(token PRIMARY KEY, paper→papers CASCADE, student→students CASCADE, page, scanned, page_image_path, UNIQUE(paper, student, page))`
+   - `responses(token→copies CASCADE, q, crop BLOB, mark, PRIMARY KEY(token, q))`
+   - `grades(paper→papers CASCADE, student→students CASCADE, q, result, PRIMARY KEY(paper, student, q))`
+   - No `corrections` table exists; essays store strictly the authoritative AI response.
+2. **Per-student multi-page PDF & QR (`mobile/lib/papers/layout.dart`):**
+   - A4 coordinate grid (`595 × 842` pt; 3 px/pt in `PaperReader.java` = `1785 × 2526` px).
+   - Four black corner squares centered at `(24,24), (571,24), (571,818), (24,818)`.
+   - Top-right `86×86 pt` QR code carrying `{"v":1,"p":<paperId>,"pg":<page>,"id":"<studentCode>","name":"<fullName>","t":"<32-hex>"}`.
+   - Exports individual student PDFs, combined class PDFs, and a batch folder + pure-Dart PKZIP bundle.
+3. **On-device OpenCV reader (`PaperReader.java` + `MainActivity.kt`):**
+   - Lazy `OpenCVLoader.initLocal()` on background executor thread via MethodChannel `smartgrade/omr`.
+   - Corner detection: downscaled blur + Otsu + morphological open + area-median, solidity, and polygon checks.
+   - Perspective warp + QR decode across all 4 rotations (with Otsu & 2× upscale fallbacks).
+   - Offline MCQ grading: Gaussian blur + adaptive mean threshold (`block = 145`, `C = 12`), inner 70% circle fill ratio (`<= 0.18` empty, `>= 0.55` filled). Single clear mark or blank scores immediately; double or ambiguous marks score `0` and set `needs_review = true` for teacher MCQ resolution.
+   - Written/essay questions: crops JPEG per question/page; once all pages for a student arrive, `PaperStore.sync()` uploads ordered crops to `remote_ai.py` and saves the AI score directly as final.
+4. **Student History & Performance (`repository.dart`, `student_profile_screen.dart`):**
+   - Links every scanned QR page to the student's profile, aggregating overall average, offline MCQ average, AI essay average, subject performance bars, and chronological exam history.
+5. **Optional Raspberry Pi (`pi_connection_manager.dart`, `hardware/`):**
+   - Direct WebSocket (`ws://<pi-ip>:8765/?role=app`) with configurable connect timeout, heartbeat watchdog, auto-retry, and `LED_ON` / `LED_OFF` / `LED_AUTO` / `PING` commands.
+   - App operates identically in Mobile-Only Mode whenever Pi is disabled or unreachable.
